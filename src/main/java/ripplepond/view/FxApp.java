@@ -99,6 +99,11 @@ public class FxApp extends Application {
         setScreen(LevelCompleteScreen.create(this));
     }
 
+    /** Shows the How to Play screen. */
+    public void showHowToPlay() {
+        setScreen(HowToPlayScreen.create(this));
+    }
+
     /** Shows the game over screen. */
     public void showGameOver() {
         setScreen(GameOverScreen.create(this));

@@ -1,5 +1,6 @@
 package ripplepond.model.geometry;
 
+
 import java.util.Objects;
 /**
  * Represents an immutable two-dimensional vector with an X and Y coordinate.

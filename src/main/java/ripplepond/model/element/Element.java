@@ -46,6 +46,18 @@ public interface Element {
      *              what happened to it
      */
     void reactTo(Vec2 push, Level level);
+
+    /**
+     * Returns {@code true} if this element stops a line from {@code from} to {@code to}
+     * (for example, a ripple travelling between two points) from getting past it.
+     * <p>
+     * By default an element does not block lines, so ripples travel straight through it.
+     * Elements that act as barriers should override this method.
+     *
+     * @param from the start of the line
+     * @param to   the end of the line
+     * @return {@code true} if this element blocks the line, {@code false} otherwise
+     */
     default boolean blocksLine(Vec2 from, Vec2 to) {
         return false;
     }
