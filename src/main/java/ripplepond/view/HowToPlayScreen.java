@@ -1,47 +1,33 @@
 package ripplepond.view;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
-
-import javafx.geometry.Insets;
-import javafx.geometry.Pos;
 import javafx.scene.Parent;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
-import javafx.scene.layout.VBox;
 
-/** The How to Play screen: the text from how-to-play.txt, with a button back to the title. */
+/**
+ * The How to Play screen (GDD section 5): the rules in a few lines, and a way back to
+ * the title. The text comes from {@code how-to-play.txt} (task X3).
+ */
 final class HowToPlayScreen {
-
-    private static final String RESOURCE = "/how-to-play.txt";
 
     private HowToPlayScreen() {
     }
 
+    /**
+     * Builds the screen.
+     *
+     * @param app the application, for the Back to title button
+     * @return the screen's root node
+     */
     static Parent create(FxApp app) {
-        Label text = new Label(loadText());
+        Label text = new Label(HowToPlayText.load());
+        // Monospaced, so the numbered steps of a turn line up.
+        text.setStyle("-fx-font-family: monospace; -fx-font-size: 13px;");
         text.setWrapText(true);
-        text.setMaxWidth(560);
 
         Button back = new Button("Back to title");
         back.setOnAction(event -> app.showTitle());
 
-        VBox box = new VBox(16, text, back);
-        box.setAlignment(Pos.CENTER);
-        box.setPadding(new Insets(20));
-        return box;
-    }
-
-    /** Reads the instructions from the classpath, or returns a message if they cannot be read. */
-    private static String loadText() {
-        try (InputStream in = HowToPlayScreen.class.getResourceAsStream(RESOURCE)) {
-            if (in == null) {
-                return "The How to Play text is missing from the game files.";
-            }
-            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            return "The How to Play text could not be read: " + e.getMessage();
-        }
+        return Placeholders.column("How to Play", text, back);
     }
 }
