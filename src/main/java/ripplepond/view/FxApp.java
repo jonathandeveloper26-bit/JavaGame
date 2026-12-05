@@ -4,6 +4,7 @@ import javafx.application.Application;
 import javafx.application.Platform;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
+import javafx.scene.image.Image;
 import javafx.scene.input.KeyCode;
 import javafx.scene.layout.Pane;
 import javafx.stage.Stage;
@@ -21,8 +22,14 @@ import ripplepond.model.progress.GameSession;
 public class FxApp extends Application {
 
     /** Window size, 3:2 like the play area (GDD 2.1). */
-    static final double WIDTH = 900;
-    static final double HEIGHT = 600;
+    static final double WIDTH = 1080;
+    static final double HEIGHT = 720;
+
+    /** The stylesheet that gives every screen its look. */
+    static final String THEME = "/ui/theme.css";
+
+    /** Start with the sprite gallery open: {@code mvn javafx:run -Djavafx.args=--gallery}. */
+    static final String GALLERY_FLAG = "--gallery";
 
     private Scene scene;
     private GameController controller;
@@ -35,6 +42,10 @@ public class FxApp extends Application {
         controller.addListener(levelView);
 
         scene = new Scene(new Pane(), WIDTH, HEIGHT);
+        var theme = FxApp.class.getResource(THEME);
+        if (theme != null) {
+            scene.getStylesheets().add(theme.toExternalForm());
+        }
         // Registered once on the scene, so Esc works on every screen.
         scene.setOnKeyPressed(event -> {
             if (event.getCode() == KeyCode.ESCAPE) {
@@ -42,14 +53,29 @@ public class FxApp extends Application {
             }
         });
         stage.setTitle("Ripple Pond");
+        Image icon = Sprites.get("app_icon");
+        if (icon != null) {
+            stage.getIcons().add(icon);
+        }
+        stage.setMinWidth(900);
+        stage.setMinHeight(620);
         stage.setScene(scene);
         stage.show();
-        showTitle();
+        if (getParameters().getRaw().contains(GALLERY_FLAG)) {
+            showGallery();
+        } else {
+            showTitle();
+        }
     }
 
     /** Shows the title screen. */
     public void showTitle() {
         setScreen(TitleScreen.create(this));
+    }
+
+    /** Shows the sprite gallery (the Sprite Gallery button). */
+    public void showGallery() {
+        setScreen(GalleryScreen.create(this));
     }
 
     /** Shows the How to Play screen (the How to Play button). */

@@ -56,6 +56,21 @@ final class FxInputHandler {
         return new Pending(throwKind, throwTarget, moveTarget);
     }
 
+    /** Whether the next click on the water aims a throw. Used to highlight the bag. */
+    boolean choosingThrow() {
+        return choice == Choice.THROW;
+    }
+
+    /** Whether the next click aims a move. Used to highlight the move choice. */
+    boolean choosingMove() {
+        return choice == Choice.MOVE;
+    }
+
+    /** The move mode chosen (walk, hop or swim). */
+    MoveMode moveMode() {
+        return moveMode;
+    }
+
     /**
      * The player picks an object from the bag to throw next.
      *
