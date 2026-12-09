@@ -73,7 +73,6 @@ final class FxLevelView implements PondListener {
     private static final double FROG_HOP_BASE_SECONDS = 0.30;
     private static final double GLIDE_SECONDS = 0.55;
     private static final double RIPPLE_GROW_SECONDS = 0.70;
-    private static final double HURT_SECONDS = 0.45;
 
     /** Layers, so that things overlap the right way round. */
     private static final int UNDERWATER = 0;
@@ -105,9 +104,8 @@ final class FxLevelView implements PondListener {
     private double lastHopDelay;
     private double frogAngle;
     private double frogTargetAngle;
-    private double hurtTime = -10;
-    private String banner;
-    private double bannerStart = -10;
+    private final HurtFlash hurt = new HurtFlash();
+    private final Banner banner = new Banner();
     private Vec2 hover;
 
     // widgets
@@ -237,12 +235,12 @@ final class FxLevelView implements PondListener {
                 particles.splash(x, y, 0.5, lastHopDelay);
             }
             case FROG_HURT -> {
-                hurtTime = time;
+                hurt.hit(time);
                 particles.hurt(x, y);
             }
             case FOOD_EATEN, ICON_GATHERED -> particles.sparkles(x, y, 10, lastHopDelay);
             case RANK_GAINED -> {
-                showBanner("RANK UP!");
+                banner.show("RANK UP!", time);
                 particles.confetti(Pond.WIDTH, 40);
             }
             case LEVEL_WON -> particles.confetti(Pond.WIDTH, 40);
@@ -264,11 +262,6 @@ final class FxLevelView implements PondListener {
             case RANK_GAINED -> "The frog reached a new rank!";
             default -> null;
         };
-    }
-
-    private void showBanner(String text) {
-        banner = text;
-        bannerStart = time;
     }
 
     // ------------------------------------------------------------------ labels and bars
@@ -301,7 +294,7 @@ final class FxLevelView implements PondListener {
         frogTargetAngle = 0;
         lastTurn = level.getTurn();
         turnClock = time - 10;
-        hurtTime = -10;
+        hurt.reset();
         Pond pond = level.getPond();
         for (Element element : pond.elementsInOrder()) {
             Vec2 at = element.getPosition();
@@ -311,7 +304,7 @@ final class FxLevelView implements PondListener {
         Vec2 frogAt = pond.getFrog().getPosition();
         motions.put(pond.getFrog(), Motion.resting(frogAt.getX(), frogAt.getY()));
         buildDecor(pond);
-        showBanner("Level " + (controller.getSession().getCurrentIndex() + 1));
+        banner.show("Level " + (controller.getSession().getCurrentIndex() + 1), time);
     }
 
     /** Scatters flowers, grass, rocks and bushes on the banks, the same way every time. */
@@ -416,11 +409,7 @@ final class FxLevelView implements PondListener {
         g.beginPath();
         g.rect(origin.x(), origin.y(), playWidth, playHeight);
         g.clip();
-        double hurtAge = time - hurtTime;
-        if (hurtAge < 0.35) { // a short shake when the frog is hurt
-            double strength = (1 - hurtAge / 0.35) * 7;
-            g.translate(Math.sin(time * 90) * strength, Math.cos(time * 77) * strength * 0.6);
-        }
+        hurt.shake(g, time);
 
         drawWater(g, map, origin, playWidth, playHeight);
         drawBanks(g, map, pond);
@@ -827,22 +816,12 @@ final class FxLevelView implements PondListener {
         Draw.shadow(g, p.x(), p.y() + size * 0.22, size * 0.75 * shrink, size * 0.34 * shrink, 0.30);
         Draw.sprite(g, Sprites.get("frog"), p.x(), p.y() - lift - size * 0.04, size / squash,
                 size * squash, frogAngle, 1);
-
-        double hurtAge = time - hurtTime;
-        if (hurtAge < HURT_SECONDS) {
-            double flash = 1 - hurtAge / HURT_SECONDS;
-            g.setFill(Color.rgb(255, 60, 60, 0.55 * flash));
-            g.fillOval(p.x() - size * 0.4, p.y() - lift - size * 0.4, size * 0.8, size * 0.8);
-        }
+        hurt.drawOnFrog(g, p.x(), p.y() - lift, size, time);
     }
 
     private void drawOverlays(GraphicsContext g, PixelMapping map, PixelMapping.Point origin,
             double playWidth, double playHeight, Level level) {
-        double hurtAge = time - hurtTime;
-        if (hurtAge < HURT_SECONDS) {
-            g.setFill(Color.rgb(220, 30, 30, 0.30 * (1 - hurtAge / HURT_SECONDS)));
-            g.fillRect(origin.x(), origin.y(), playWidth, playHeight);
-        }
+        hurt.drawOnRiver(g, origin.x(), origin.y(), playWidth, playHeight, time);
         // a low-health glow around the edges
         Frog frog = level.getPond().getFrog();
         if (frog.getHealth() <= frog.getRank().maxHealth() * 0.3 && frog.isAlive()) {
@@ -851,30 +830,7 @@ final class FxLevelView implements PondListener {
             g.setLineWidth(10);
             g.strokeRect(origin.x() + 5, origin.y() + 5, playWidth - 10, playHeight - 10);
         }
-        drawBanner(g, origin, playWidth, playHeight);
-    }
-
-    private void drawBanner(GraphicsContext g, PixelMapping.Point origin, double playWidth,
-            double playHeight) {
-        double age = time - bannerStart;
-        if (banner == null || age < 0 || age > 2.0) {
-            return;
-        }
-        double pop = Easing.outBack(age / 0.4);
-        double fade = age < 1.5 ? 1 : 1 - (age - 1.5) / 0.5;
-        double fontSize = playWidth * 0.06 * pop;
-        if (fontSize < 4) {
-            return;
-        }
-        double cx = origin.x() + playWidth / 2;
-        double cy = origin.y() + playHeight * 0.36 - age * 6;
-        g.setFont(Font.font("Segoe UI", FontWeight.EXTRA_BOLD, fontSize));
-        g.setTextAlign(TextAlignment.CENTER);
-        g.setLineWidth(Math.max(4, fontSize * 0.14));
-        g.setStroke(Color.rgb(16, 34, 46, 0.9 * fade));
-        g.strokeText(banner, cx, cy);
-        g.setFill(Color.rgb(255, 226, 90, fade));
-        g.fillText(banner, cx, cy);
+        banner.draw(g, origin.x(), origin.y(), playWidth, playHeight, time);
     }
 
     private PixelMapping mapping() {
