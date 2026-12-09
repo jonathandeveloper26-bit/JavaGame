@@ -1,10 +1,8 @@
 package ripplepond.view;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
-import java.util.Deque;
 import java.util.EnumMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -14,7 +12,6 @@ import java.util.Random;
 import java.util.Set;
 
 import javafx.animation.AnimationTimer;
-import javafx.animation.FadeTransition;
 import javafx.animation.Interpolator;
 import javafx.animation.KeyFrame;
 import javafx.animation.KeyValue;
@@ -110,7 +107,7 @@ final class FxLevelView implements PondListener {
     private final GameController controller;
     private final Runnable onLevelOver;
     private final FxInputHandler input;
-    private final Deque<String> messages = new ArrayDeque<>();
+    private final MessageBar messageBar = new MessageBar();
 
     // animation state
     private final Particles particles = new Particles();
@@ -145,8 +142,6 @@ final class FxLevelView implements PondListener {
     private final ProgressBar energyBar = bar("energy");
     private final ProgressBar xpBar = bar("xp");
     private final ProgressBar turnBar = bar("turns");
-    private final Label toastMain = new Label();
-    private final Label toastDim = new Label();
     private final Map<ThrowableKind, Button> bagButtons = new EnumMap<>(ThrowableKind.class);
     private final Map<MoveMode, Button> moveButtons = new LinkedHashMap<>();
 
@@ -201,7 +196,7 @@ final class FxLevelView implements PondListener {
         root.setTop(buildHud());
         root.setCenter(canvasHolder);
         root.setRight(buildSidePanel());
-        root.setBottom(buildToast());
+        root.setBottom(messageBar.node());
     }
 
     // ------------------------------------------------------------------ widgets
@@ -304,15 +299,6 @@ final class FxLevelView implements PondListener {
         panel.getChildren().add(card);
     }
 
-    private VBox buildToast() {
-        toastMain.getStyleClass().add("toast-text");
-        toastDim.getStyleClass().add("toast-text-dim");
-        VBox toast = new VBox(2, toastMain, toastDim);
-        toast.getStyleClass().add("toast");
-        toast.setMinHeight(62);
-        return toast;
-    }
-
     /** Returns the screen's root node for the scene. */
     Parent root() {
         return root;
@@ -355,20 +341,7 @@ final class FxLevelView implements PondListener {
      * @param text the message; blank messages are ignored
      */
     void say(String text) {
-        if (text == null || text.isBlank()) {
-            return;
-        }
-        messages.addLast(text);
-        while (messages.size() > 2) {
-            messages.removeFirst();
-        }
-        List<String> lines = new ArrayList<>(messages);
-        toastMain.setText(lines.get(lines.size() - 1));
-        toastDim.setText(lines.size() > 1 ? lines.get(0) : "");
-        FadeTransition fade = new FadeTransition(Duration.millis(260), toastMain);
-        fade.setFromValue(0.2);
-        fade.setToValue(1);
-        fade.play();
+        messageBar.say(text);
     }
 
     // ------------------------------------------------------------------ events
@@ -518,6 +491,7 @@ final class FxLevelView implements PondListener {
             return;
         }
         lastLevel = level;
+        messageBar.clear();
         motions.clear();
         born.clear();
         particles.clear();
