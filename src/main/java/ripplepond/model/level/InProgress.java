@@ -60,6 +60,16 @@ public final class InProgress implements LevelState {
         return false;
     }
 
+    /**
+     * Returns {@code false}: this level is not won.
+     *
+     * @return {@code false}
+     */
+    @Override
+    public boolean isWon() {
+        return false;
+    }
+
     @Override
     public String toString() {
         return "InProgress";

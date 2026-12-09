@@ -26,4 +26,12 @@ public interface LevelState {
      * @return whether the level is over
      */
     boolean isOver();
+
+    /**
+     * Returns {@code true} when the frog has reached the far bank and the level is won.
+     * Callers ask the state this question instead of testing whether it is a {@link Won}.
+     *
+     * @return whether the level is won
+     */
+    boolean isWon();
 }

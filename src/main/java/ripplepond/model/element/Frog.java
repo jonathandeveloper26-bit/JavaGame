@@ -233,4 +233,9 @@ public final class Frog extends AbstractElement {
             throw new IllegalArgumentException("amount must be 0 or more: " + amount);
         }
     }
+
+    @Override
+    public <R> R accept(ElementVisitor<R> visitor) {
+        return visitor.visitFrog(this);
+    }
 }

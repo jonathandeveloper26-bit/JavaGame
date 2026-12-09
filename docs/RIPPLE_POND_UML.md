@@ -1,7 +1,8 @@
 # Ripple Pond - UML class diagram
 
-Version 3, 25 November 2026. Matches Draft 5 of the Game Design Document and the code in
-`main` on 25 November (tasks S1 to S5, J1 to J9, X1, X3 and X4).
+Version 4, 9 December 2026. Matches Draft 5 of the Game Design Document and the code in
+`main` on 9 December together with pull requests #30 and #31, which split the level
+screen into small parts.
 
 This file is the editable source of the class diagram. The diagrams are written in
 Mermaid, which GitHub, IntelliJ IDEA and VS Code (with a Mermaid extension) render
@@ -12,12 +13,13 @@ All positions and sizes are in play-area widths: x runs from 0 to 1 and y from 0
 2/3, so a distance means the same in every direction. Every element is a circle and
 its size is its diameter (GDD section 2.1).
 
-The design is split into four views, because one picture of every class would be
+The design is split into seven views, because one picture of every class would be
 unreadable. A class can appear in more than one view; its members are listed only in
 the view where it matters most.
 
-Classes that are designed but not written yet are marked `<<planned>>`: the predators
-(task S6), the level screen and input (S7, S8) and the three end screens (X2).
+Every class shown is written. (Version 3 marked the predators, the level screen and the
+end screens as planned; they all exist now.) Small helper classes of the view, such as
+the ones that load pictures or ease an animation, are left out.
 
 How to read the arrows:
 
@@ -53,6 +55,22 @@ class Element {
   +isSolid() boolean
   +blocksLine(from: Vec2, to: Vec2) boolean
   +reactTo(push: Vec2, level: Level)
+  +accept(visitor: ElementVisitor~R~) R
+}
+class ElementVisitor~R~ {
+  <<interface>>
+  +visitFrog(frog: Frog) R
+  +visitLilyPad(pad: LilyPad) R
+  +visitThrownObject(thrown: ThrownObject) R
+  +visitReed(reed: Reed) R
+  +visitTurtle(turtle: Turtle) R
+  +visitFly(fly: Fly) R
+  +visitMinnow(minnow: Minnow) R
+  +visitBreadcrumb(breadcrumb: Breadcrumb) R
+  +visitThrowableIcon(icon: ThrowableIcon) R
+  +visitSnake(snake: Snake) R
+  +visitBird(bird: Bird) R
+  +visitFish(fish: Fish) R
 }
 class AbstractElement {
   <<abstract>>
@@ -105,18 +123,25 @@ class Reed {
   +liesBetween(from: Vec2, to: Vec2) boolean
 }
 class Predator {
-  <<planned>>
-  -reach: double
+  <<abstract>>
   -chase: ChaseStrategy
+  +act(pond: Pond, turn: int) int
   +getDamage() int*
-  +canEnter(area: AreaType) boolean*
-  +moveTowards(frog: Frog, pond: Pond)
-  +canAttack(frog: Frog) boolean
-  +attack(frog: Frog)
+  #canEnter(pond: Pond, centre: Vec2) boolean*
+  ~isLegalAt(pond: Pond, centre: Vec2) boolean
 }
-class Snake
-class Bird
-class Fish
+class Snake {
+  +getDamage() int
+  #canEnter(pond: Pond, centre: Vec2) boolean
+}
+class Bird {
+  +getDamage() int
+  #canEnter(pond: Pond, centre: Vec2) boolean
+}
+class Fish {
+  +getDamage() int
+  #canEnter(pond: Pond, centre: Vec2) boolean
+}
 class Pickup {
   <<abstract>>
   +collect(frog: Frog, level: Level)*
@@ -135,6 +160,7 @@ class ThrowableIcon {
 }
 
 Element <|.. AbstractElement
+Element ..> ElementVisitor : accept calls back
 AbstractElement *-- Vec2 : position
 AbstractElement <|-- Frog
 AbstractElement <|-- FloatingObject
@@ -178,8 +204,19 @@ Notes:
   `Element` that returns `false`; `Reed` overrides it with `liesBetween`, so
   `Pond.reedBetween` asks every element instead of checking for reeds by class. The
   ripple uses it for the reed shadow rule, and walking and swimming use it too.
-- `Snake`, `Bird` and `Fish` each answer `getDamage` and `canEnter` differently. They are
-  still empty classes until task S6.
+- Each concrete element has an `accept` method that calls the one `ElementVisitor`
+  method made for its own class: `Snake.accept` calls `visitSnake(this)`. This is the
+  Visitor pattern. Code outside the model, such as the view choosing each element's
+  picture, writes one visitor instead of asking `element instanceof Snake`, and the
+  compiler makes every visitor handle every kind of element. `R` is whatever the
+  visitor returns, so the model still knows nothing about pictures.
+- `Predator.act` is `final` (a Template method): on every second turn the predator
+  moves towards the frog with its `ChaseStrategy`, trying a half step if a full step is
+  not allowed; then, on every turn, it attacks if it touches the frog. It returns the
+  damage dealt. `Snake`, `Bird` and `Fish` fill in only `getDamage` (3, 2 and 2) and
+  `canEnter`: a snake stays on the banks or in reeds, a bird goes anywhere, and a fish
+  stays in open water. `isLegalAt` adds the play area's edges to `canEnter`.
+- Predators ignore ripples: they inherit the `onRipple` that does nothing.
 - `Food.collect` is `final` (a Template method): restore, leave the pond, publish
   `FOOD_EATEN`. `Fly`, `Minnow` and `Breadcrumb` each implement only `applyTo`.
   `ThrowableIcon.collect` adds its kind to the throw bag and publishes `ICON_GATHERED`.
@@ -326,6 +363,7 @@ class LevelState {
   <<interface>>
   +playTurn(level: Level, action: TurnAction) LevelState
   +isOver() boolean
+  +isWon() boolean
 }
 class InProgress {
   -engine: TurnEngine
@@ -374,6 +412,7 @@ class Pond {
   +isClearFor(mover: Element, centre: Vec2) boolean
   +surfaceAt(point: Vec2) Optional~FloatingObject~
   +reedBetween(from: Vec2, to: Vec2) boolean
+  +isInReed(point: Vec2) boolean
   +elementsInOrder() List~Element~
   +add(element: Element)
   +remove(element: Element)
@@ -415,11 +454,11 @@ class RippleSpread {
 class CircularSpread
 class ChaseStrategy {
   <<interface>>
-  +nextPosition(predator: Predator, frog: Frog, pond: Pond) Vec2
+  +nextPosition(from: Vec2, target: Vec2, maxStep: double) Vec2
 }
 class StraightLineChase
 class Predator
-<<planned>> Predator
+<<abstract>> Predator
 class Element
 <<interface>> Element
 
@@ -458,9 +497,13 @@ Notes:
 - `frogMoves` calls `Frog.move`; a move that happens publishes `FROG_MOVED` and lets the
   frog collect every `Pickup` it touches.
 - `runTurn` skips `predatorsAct` on the turn the frog reaches the far bank
-  (`EndRules.hasWon`). `predatorsAct` (S6) will move predators on every second turn
-  only, but let them attack on every turn. `ChaseStrategy` and `StraightLineChase` come
-  with S6 too; they are empty classes now.
+  (`EndRules.hasWon`). `predatorsAct` calls `Predator.act` for every predator, with the
+  turn number, and publishes `FROG_HURT` with the damage when a predator bites.
+- `StraightLineChase.nextPosition` steps from `from` straight towards `target`, at most
+  `maxStep` far. A predator aims at the point just outside the frog, on its own side.
+- Every `LevelState` answers `isOver` and `isWon`, so no other class needs to check
+  whether the state is a `Won`. Only the game over screen still checks for `Lost`,
+  because it needs the `Lost` state's reason.
 - A `Pond` always has a frog: its constructor refuses `null`.
 - `Pond.elementsInOrder` returns elements top to bottom, then left to right
   (`ElementOrder`), so the result is always the same for the same input.
@@ -478,9 +521,10 @@ Notes:
   the level's current state. Checking the win first means the last energy, or the last
   turn, can still win.
 
-## 4. Loading levels, events, views and controllers
+## 4. Loading levels, events and the controller
 
-The model never imports JavaFX. Views learn about changes by listening for events.
+The model never imports JavaFX. The view learns about changes by listening for events,
+and changes the game only through the `GameController`.
 
 ```mermaid
 classDiagram
@@ -542,37 +586,9 @@ class GameController {
   +hasNextLevel() boolean
   +nextLevel()
   +addListener(listener: PondListener)
+  +getLevel() Level
+  +getSession() GameSession
   +getXpGained() int
-}
-class Launcher {
-  +main(args: String[])$
-}
-class FxApp {
-  +start(stage: Stage)
-  +showTitle()
-  +showLevel(level: Level)
-  +showLevelComplete(level: Level)
-  +showGameOver(level: Level)
-}
-class TitleScreen
-<<planned>> TitleScreen
-class LevelCompleteScreen
-<<planned>> LevelCompleteScreen
-class GameOverScreen
-<<planned>> GameOverScreen
-class FxLevelView {
-  <<planned>>
-  +render(level: Level)
-  +onEvent(event: GameEvent)
-  +toPixels(point: Vec2) Point2D
-  +toFraction(x: double, y: double) Vec2
-}
-class FxInputHandler {
-  <<planned>>
-  +onClick(x: double, y: double)
-  +chooseThrow(kind: ThrowableKind)
-  +chooseMove(mode: MoveMode)
-  +endTurn()
 }
 class Level
 class GameSession
@@ -589,73 +605,440 @@ GameSession ..> LevelLoader : uses
 Level o-- PondListener : notifies
 PondListener ..> GameEvent
 GameEvent --> EventType
-PondListener <|.. FxLevelView
 GameController --> GameSession
 GameController --> Level
 GameController o-- PondListener : attaches to each level
-Launcher ..> FxApp : launches
-FxApp --> FxLevelView
-FxApp --> FxInputHandler
-FxApp --> TitleScreen
-FxApp --> LevelCompleteScreen
-FxApp --> GameOverScreen
-FxApp --> GameController
-FxInputHandler --> GameController
-FxInputHandler ..> TurnAction : builds
+GameController ..> TurnAction : plays
 ```
 
 Notes:
 
 - `ElementFactory.create` turns a type name from the level file (`log`, `lilypad`,
-  `fly`) into the right `Element` subclass through its registered `Creator`, usually a
-  constructor reference such as `LilyPad::new`. Adding a type is one `register` line.
-  An unknown name becomes a `LevelFormatException`, whose message starts with the line
-  number. Icon lines (`icon <kind> x y`) name their kind first, so `LevelLoader` reads
-  them itself.
+  `fly`, `snake`) into the right `Element` subclass through its registered `Creator`,
+  usually a constructor reference such as `LilyPad::new`. Adding a type is one
+  `register` line. An unknown name becomes a `LevelFormatException`, whose message
+  starts with the line number. Icon lines (`icon <kind> x y`) name their kind first, so
+  `LevelLoader` reads them itself.
 - `LevelLoader.load` takes the frog's `Rank`; `GameSession` passes its progress's rank.
-- `GameController` is the only class the view calls. `submit` completes a won level at
-  once, so `getXpGained` and any new rank are known when the turn ends. `reset` reloads
-  the current level file and keeps the XP. The listeners it holds are attached again to
-  every level it loads, so the view keeps hearing events after a reset.
-- `FxApp` exists and opens the window; its `show...` methods, which switch screens,
-  come with task S7.
-- `FxLevelView.toPixels` and `toFraction` will be the only place where play-area widths
-  become pixels and back. They use one scale factor for both axes, so the play area
-  keeps its 3:2 shape and a bigger window cannot change a distance in the game.
-- The model only knows the `PondListener` interface, never `FxLevelView`. Tests attach
-  their own listener to check which events a turn produced.
-- `TitleScreen`, `LevelCompleteScreen` and `GameOverScreen` are the simple screens of GDD
-  section 5. JavaFX is the only interface; the console version was dropped.
-- `Balance` holds every tunable number (sizes, costs, ripple strength, food, XP) as
-  named constants, so the balancing session changes one file. `Rank` holds its own
-  table.
+- `GameController` is the only class the view calls to change the game. `submit`
+  completes a won level at once, so `getXpGained` and any new rank are known when the
+  turn ends. `reset` reloads the current level file and keeps the XP. The listeners it
+  holds are attached again to every level it loads, so the view keeps hearing events
+  after a reset.
+- The model only knows the `PondListener` interface, never the view. Tests attach their
+  own listener to check which events a turn produced.
+- `Balance` holds every tunable number (sizes, costs, ripple strength, food, XP,
+  predators) as named constants, so the balancing session changes one file. `Rank`
+  holds its own table.
+
+## 5. The screens
+
+`FxApp` is the JavaFX application. It owns the controller and the level screen and
+switches between screens. Each simple screen is built by a static `create` method that
+gets the `FxApp`, so its buttons can call `showTitle`, `startGame` and so on. Every
+screen class is package-private in `ripplepond.view`.
+
+```mermaid
+classDiagram
+direction TB
+
+class Launcher {
+  +main(args: String[])$
+}
+class FxApp {
+  -controller: GameController
+  -levelView: FxLevelView
+  +start(stage: Stage)
+  +showTitle()
+  +showHowToPlay()
+  +showGallery()
+  +startGame()
+  +showLevel()
+  +retryLevel()
+  +hasNextLevel() boolean
+  +playNextLevel()
+  +showLevelComplete()
+  +showGameOver()
+  +quit()
+  -levelFinished()
+}
+class TitleScreen {
+  ~create(app: FxApp) Parent$
+}
+class HowToPlayScreen {
+  ~create(app: FxApp) Parent$
+}
+class GalleryScreen {
+  ~create(app: FxApp) Parent$
+}
+class LevelCompleteScreen {
+  ~create(app: FxApp, summary: LevelSummary) Parent$
+}
+class GameOverScreen {
+  ~create(app: FxApp, summary: LossSummary) Parent$
+}
+class LevelSummary {
+  ~of(controller: GameController) LevelSummary$
+  ~newRank() Optional~Rank~
+  ~lines() List~String~
+}
+class LossSummary {
+  ~of(controller: GameController) LossSummary$
+  ~explain(reason: LoseReason) String$
+  ~lines() List~String~
+}
+class FxLevelView
+class GameController
+
+Launcher ..> FxApp : launches
+FxApp --> GameController
+FxApp *-- FxLevelView
+FxApp ..> TitleScreen : shows
+FxApp ..> HowToPlayScreen : shows
+FxApp ..> GalleryScreen : shows
+FxApp ..> LevelCompleteScreen : shows
+FxApp ..> GameOverScreen : shows
+LevelCompleteScreen ..> LevelSummary
+GameOverScreen ..> LossSummary
+LevelSummary ..> GameController : reads
+LossSummary ..> GameController : reads
+```
+
+Notes:
+
+- `FxLevelView` calls back `levelFinished` after a turn that wins or loses the level;
+  `levelFinished` asks `getState().isWon()` and shows the level complete screen, or the
+  game over screen for a `Lost` level.
+- `LevelSummary` and `LossSummary` work out the texts of the two end screens with no
+  JavaFX, so they are unit tested. `LossSummary.explain` turns a `LoseReason` into a
+  sentence.
+- `GalleryScreen` shows every picture in the game, for checking the art.
+- JavaFX is the only interface; the console version was dropped.
+
+## 6. The level screen: its parts and the player's input
+
+`FxLevelView` was one class of 1,108 lines. It is now a coordinator of about 250 lines
+that builds the screen from parts which each do one job, keeps them in step, and
+listens to the level's events to start messages and effects.
+
+```mermaid
+classDiagram
+direction TB
+
+class FxLevelView {
+  +refresh()
+  +afterTurn()
+  +say(text: String)
+  +onEvent(event: GameEvent)
+  ~startWaves()
+  ~stopWaves()
+  -syncLevel(level: Level)
+  -redraw()
+}
+class TurnFeedback {
+  <<interface>>
+  +say(text: String)
+  +refresh()
+  +afterTurn()
+}
+class PondListener {
+  <<interface>>
+  +onEvent(event: GameEvent)
+}
+class FxInputHandler {
+  -controller: GameController
+  -view: TurnFeedback
+  ~chooseThrow(kind: ThrowableKind)
+  ~chooseMove(mode: MoveMode)
+  ~clickPlayArea(point: Vec2)
+  ~endTurn()
+  ~reset()
+  ~pending() Pending
+}
+class LevelHud {
+  ~node() Node
+  ~update(level: Level, session: GameSession)
+  ~xpText(rank: Rank, xp: int) String$
+  ~fraction(value: double, max: double) double$
+}
+class ControlPanel {
+  -throwCards: List~ThrowCard~
+  -moveCards: List~MoveCard~
+  ~node() Node
+  ~update(level: Level)
+  ~swimLockedNote() String$
+}
+class PanelCard {
+  <<abstract>>
+  #button: Button
+  ~node() Node
+  #setSelected(selected: boolean)
+  #setAvailable(available: boolean)
+}
+class ThrowCard {
+  -kind: ThrowableKind
+  ~show(left: int, selected: boolean)
+  ~countText(left: int) String$
+}
+class MoveCard {
+  -mode: MoveMode
+  -unlocked: Predicate~Frog~
+  ~show(frog: Frog, selected: boolean)
+  ~caption(mode: MoveMode, frog: Frog) String$
+}
+class MessageBar {
+  ~node() Node
+  ~say(text: String)
+  ~clear()
+}
+class MessageLog {
+  ~add(text: String) boolean
+  ~clear()
+  ~newest() String
+  ~previous() String
+}
+class RiverRenderer
+class GameController
+
+TurnFeedback <|.. FxLevelView
+PondListener <|.. FxLevelView
+FxLevelView *-- FxInputHandler
+FxLevelView *-- LevelHud
+FxLevelView *-- ControlPanel
+FxLevelView *-- MessageBar
+FxLevelView *-- RiverRenderer
+FxInputHandler --> TurnFeedback : answers through
+FxInputHandler --> GameController : plays turns with
+ControlPanel --> FxInputHandler : passes clicks to
+ControlPanel *-- ThrowCard
+ControlPanel *-- MoveCard
+PanelCard <|-- ThrowCard
+PanelCard <|-- MoveCard
+MessageBar *-- MessageLog
+```
+
+Notes:
+
+- Dependency Inversion: `FxInputHandler` depends on the three-method `TurnFeedback`
+  interface, not on `FxLevelView`. The game passes the level screen; the tests pass a
+  stand-in that records what it was told, so the input handler is tested without a
+  window.
+- `FxInputHandler` turns clicks into one `TurnAction` per turn: at most one throw and one
+  move. It explains a choice that cannot work (an empty bag, a spot out of reach), and
+  drops a move that is no longer possible when End turn is pressed. The model still
+  makes the final decision.
+- Each part keeps the work that needs no JavaFX in plain methods, which are unit tested:
+  `LevelHud.xpText` and `fraction`, `MoveCard.caption`, `ThrowCard.countText`, and
+  `MessageLog`, which keeps the last two messages.
+- `PanelCard` holds what the side panel's cards share: a button that can be highlighted
+  as the current choice or greyed out. `MoveCard` is told by a `Predicate<Frog>` whether
+  the frog may use its way of moving (swimming needs rank 3), which is a small Strategy.
+- `FxLevelView` empties the message bar, the effects and the motions whenever a new
+  level is loaded, so nothing carries over from the last level.
+
+## 7. Drawing the river
+
+`RiverRenderer` draws one frame, back to front: water and banks, ripples, the frog's
+reach and target, the elements and the frog on their layers, splashes and sparkles, the
+chosen move's label, then the hurt flash, a low-health warning and the banner. It only
+reads the model, the input handler and the motion tracker.
+
+```mermaid
+classDiagram
+direction TB
+
+class RiverRenderer {
+  ~draw(g: GraphicsContext, map: PixelMapping, level: Level, time: double, hover: Vec2)
+}
+class MotionTracker {
+  ~reset(pond: Pond, turn: int)
+  ~motionOf(element: Element, isFrog: boolean, now: double) Motion
+  ~expectHop(distance: double)
+  ~noteTurn(turn: int, now: double)
+  ~ageOf(element: Element, now: double) double
+  ~turnFrog(dt: double)
+  ~hopSeconds(distance: double) double$
+  ~drop(age: double) double$
+}
+class Motion {
+  ~x(now: double) double
+  ~y(now: double) double
+  ~lift(now: double) double
+}
+class Scenery {
+  ~rebuild(pond: Pond, levelIndex: int)
+  ~drawWater(g, x, y, width, height, time)
+  ~drawBanks(g, map, pond, won: boolean, time)
+  ~scatter(pond: Pond, levelIndex: int) List~Decor~$
+}
+class Looks {
+  ~of(element: Element) ElementLook$
+}
+class ElementVisitor~R~ {
+  <<interface>>
+}
+class ElementLook {
+  <<abstract>>
+  -sprite: String
+  -layer: Layer
+  -scale: double
+  ~isDangerous() boolean
+  ~pose(m: Moment) Pose
+  ~drawUnder(g, x, y, m: Moment)
+}
+class Pose {
+  <<record>>
+  dx: double
+  dy: double
+  rotation: double
+  stretch: double
+}
+class Layer {
+  <<enumeration>>
+  UNDERWATER
+  SURFACE
+  PICKUPS
+  FROG
+  AIR
+  ~isAboveFrog() boolean
+}
+class FloatingLook
+class ReedLook
+class TurtleLook
+class PickupLook
+class FlyLook
+class SnakeLook
+class BirdLook
+class FishLook
+class FrogLook
+class Banner {
+  ~show(text: String, now: double)
+  ~draw(g, x, y, width, height, now)
+}
+class HurtFlash {
+  ~hit(now: double)
+  ~shake(g, now)
+  ~drawOnFrog(g, x, y, size, now)
+  ~drawOnRiver(g, x, y, width, height, now)
+}
+class Particles {
+  ~splash(x, y, scale, delay)
+  ~sparkles(x, y, count, delay)
+  ~update(dt: double)
+}
+class PixelMapping {
+  ~toPixels(point: Vec2) Point
+  ~toFraction(x: double, y: double) Vec2
+  ~scale() double
+}
+
+RiverRenderer --> MotionTracker
+RiverRenderer --> Scenery
+RiverRenderer --> Particles
+RiverRenderer --> HurtFlash
+RiverRenderer --> Banner
+RiverRenderer ..> Looks : asks each element's look
+RiverRenderer ..> PixelMapping
+MotionTracker *-- Motion
+ElementVisitor <|.. Looks : R = ElementLook
+Looks ..> ElementLook : returns
+ElementLook --> Layer
+ElementLook ..> Pose : works out
+ElementLook <|-- FloatingLook
+ElementLook <|-- ReedLook
+ElementLook <|-- TurtleLook
+ElementLook <|-- PickupLook
+PickupLook <|-- FlyLook
+ElementLook <|-- SnakeLook
+ElementLook <|-- BirdLook
+ElementLook <|-- FishLook
+ElementLook <|-- FrogLook
+```
+
+Notes:
+
+- `Looks` is the visitor of section 1, used for real: `Looks.of(element)` calls
+  `element.accept`, and the element calls back the method for its own class, which
+  returns its look. The view never asks what class an element is. The look classes are
+  nested in `Looks`; kinds that look alike share one (`FloatingLook` for lily pads and
+  thrown objects, `PickupLook` for minnows, breadcrumbs and icons).
+- An `ElementLook` says which picture an element uses, on which `Layer` it is drawn, how
+  much bigger than its real size it is drawn, and how it moves on the spot. `pose` turns
+  a `Moment` (the clock, the element's own phase, its size in pixels, how far it still
+  has to drop in, and the direction to the frog) into a `Pose`: a shift, a turn and a
+  stretch. `drawUnder` draws its shadow, glow or sleeping "z"s. Poses are plain numbers
+  and are unit tested.
+- The model moves things at once. `MotionTracker` remembers where each element is drawn
+  and starts a `Motion` when the model puts it somewhere new: other elements glide, and
+  the frog hops when it was told to move. It also turns the frog, notes when a new
+  element appears so it drops in, and notes when a turn starts so the ripples grow. It
+  has no JavaFX and is unit tested.
+- `Scenery` draws the water, the banks and the frog's family. `scatter` places the
+  flowers, grass, rocks and bushes the same way every time for a level, never in the
+  water and never over the frog or its family.
+- `Banner` ("Level 2", "RANK UP!") and `HurtFlash` (the shake and red flash) each keep
+  their own start time; their timing is unit tested. `Particles` holds the splashes,
+  sparkles, bubbles and confetti, drawn by `ParticleRenderer`.
+- `PixelMapping` is the only place where play-area widths become pixels and back. It
+  uses one scale factor for both axes, so the river keeps its 3:2 shape and a bigger
+  window cannot change a distance in the game.
 
 ## Design patterns and where to find them
 
 | Pattern | Classes | What it buys |
 | --- | --- | --- |
-| Template method | `AbstractElement.reactTo` calling `onRipple`; `Food.collect` calling `applyTo`; `AbstractMoveMode.isLegal` calling `allows`; `TurnEngine.runTurn` calling its five steps | The fixed part is written once; each subclass fills in only its own step |
-| Strategy | `MoveMode` (Walk, Hop, Swim); `RippleSpread` (CircularSpread); `ChaseStrategy` (StraightLineChase) | A rule can be swapped or added without touching the class that uses it |
+| Template method | `AbstractElement.reactTo` calling `onRipple`; `Food.collect` calling `applyTo`; `AbstractMoveMode.isLegal` calling `allows`; `Predator.act` calling `getDamage` and `canEnter`; `TurnEngine.runTurn` calling its five steps | The fixed part is written once; each subclass fills in only its own step |
+| Strategy | `MoveMode` (Walk, Hop, Swim); `RippleSpread` (CircularSpread); `ChaseStrategy` (StraightLineChase); the `Predicate<Frog>` that tells a `MoveCard` whether a move is unlocked | A rule can be swapped or added without touching the class that uses it |
 | Factory | `ElementFactory` with its `Creator`s, used by `LevelLoader` | Level files name types as text; one place maps names to classes |
 | Observer | `PondListener`, `GameEvent`, `Level.addListener` and `publish` | The model stays free of any view code; the JavaFX view and the tests listen the same way |
-| State | `LevelState` (InProgress, Won, Lost) | A finished level cannot accept turns, with no `if` chains in `Level` |
+| State | `LevelState` (InProgress, Won, Lost), with `isOver` and `isWon` | A finished level cannot accept turns, and no caller needs to check which state class it has |
+| Visitor | `ElementVisitor` and `Element.accept`; `Looks`, the visitor that gives each element its `ElementLook` | Each kind of element is handled in its own method with no `instanceof`, and the compiler makes every visitor handle every kind; the model stays free of pictures |
+
+Two design principles are also visible in the view:
+
+| Principle | Classes | What it buys |
+| --- | --- | --- |
+| Dependency Inversion | `FxInputHandler` depends on the `TurnFeedback` interface, which `FxLevelView` implements | The input handler works, and is tested, without a window |
+| Single Responsibility | `FxLevelView` coordinates `LevelHud`, `ControlPanel`, `MessageBar` and `RiverRenderer`; `RiverRenderer` uses `MotionTracker`, `Scenery`, `Banner` and `HurtFlash` | Each class has one reason to change, and the work that needs no JavaFX is unit tested |
 
 ## Where this differs from the GDD, and what is still open
 
 - `ThrowableKind` uses the placeholder names twig, plank and log (GDD section 10).
 - `StraightLineChase` is the simple rule proposed in the GDD. A smarter rule that goes
   around reed clumps would be a second `ChaseStrategy`, with no change to `Predator`.
-- Four places still check a class with `instanceof` instead of asking the object:
-  `Pond.surfaceAt` (FloatingObject), `TurnEngine` collecting pickups (Pickup), and
-  `GameSession` and `GameController` checking for `Won`. Each has a polymorphic fix (for
-  example `LevelState.isWon()`), like the one `blocksLine` already made for reeds; they
-  are left for a clean-up.
+- Four places in the model still check a class with `instanceof` instead of asking the
+  object: `Pond.surfaceAt` (FloatingObject), `Pond.isInReed` (Reed), and `TurnEngine`
+  collecting pickups (Pickup) and letting predators act (Predator). Each has a
+  polymorphic fix, like the ones `blocksLine`, `isWon` and the visitor already made;
+  they are left for a clean-up. In the view, only `FxApp` and `LossSummary` check for
+  `Lost`, because the game over screen needs its reason.
 - Undo is a stretch goal and is not modelled. If it is built, a turn's changes could be
   recorded as commands that can be reversed, without changing the classes above.
 - Method lists show the operations that matter for the design. Getters, setters and
   constructors are left out.
 
-Changed since version 2, to match the code:
+Changed in version 4, to match the code:
+
+- `ElementVisitor` added, with `Element.accept` in every concrete element (Visitor
+  pattern).
+- `LevelState.isWon` added; nothing checks for `Won` by class any more.
+- The predators are written: `Predator.act` (a Template method), `getDamage` and
+  `canEnter` in `Snake`, `Bird` and `Fish`, and `ChaseStrategy.nextPosition` takes
+  points instead of the predator and the frog. `Pond.isInReed` added for the snake.
+- The old section 4 is split into four: loading and the controller (4), the screens
+  (5), the level screen's parts and input (6), and drawing the river (7).
+  `GameController.getLevel` and `getSession` are listed.
+- `FxApp` lists its real screen methods. `HowToPlayScreen`, `GalleryScreen`,
+  `LevelSummary` and `LossSummary` added.
+- `FxLevelView` is split into `LevelHud`, `ControlPanel` (with `PanelCard`,
+  `ThrowCard` and `MoveCard`), `MessageBar` (with `MessageLog`), `RiverRenderer`,
+  `MotionTracker`, `Scenery`, `Looks` and `ElementLook` (with `Pose` and `Layer`),
+  `Banner` and `HurtFlash`. `FxInputHandler` depends on the new `TurnFeedback`
+  interface. `FxLevelView.toPixels` and `toFraction` moved to `PixelMapping`.
+- No class is marked `<<planned>>` any more. The patterns table gains Visitor and a
+  table of design principles.
+
+Changed in version 3, to match the code:
 
 - `Element.reactTo(Ripple, Pond)` became `reactTo(Vec2 push, Level level)`, called once
   per element with the combined push (agreed on pull request #9). `onRipple` changed to

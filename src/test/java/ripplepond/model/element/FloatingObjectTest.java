@@ -24,6 +24,11 @@ class FloatingObjectTest {
 
     /** The smallest possible concrete floating object. */
     private static final class TestFloat extends FloatingObject {
+
+        @Override
+        public <R> R accept(ElementVisitor<R> visitor) {
+            throw new UnsupportedOperationException("test helper, not a real kind of element");
+        }
         TestFloat(double x, double y, double size) {
             super(new Vec2(x, y), size);
         }
@@ -269,6 +274,11 @@ class FloatingObjectTest {
 
     /** An element that keeps the default: not solid, like food or an icon. */
     private static final class TestElementThatIsNotSolid extends AbstractElement {
+
+        @Override
+        public <R> R accept(ElementVisitor<R> visitor) {
+            throw new UnsupportedOperationException("test helper, not a real kind of element");
+        }
         TestElementThatIsNotSolid(Vec2 position) {
             super(position, 0.125);
         }

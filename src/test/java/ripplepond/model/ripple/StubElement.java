@@ -1,6 +1,7 @@
 package ripplepond.model.ripple;
 
 import ripplepond.model.element.Element;
+import ripplepond.model.element.ElementVisitor;
 import ripplepond.model.geometry.Vec2;
 import ripplepond.model.level.Level;
 
@@ -10,6 +11,11 @@ import ripplepond.model.level.Level;
  * team members write.
  */
 final class StubElement implements Element {
+
+    @Override
+    public <R> R accept(ElementVisitor<R> visitor) {
+        throw new UnsupportedOperationException("test helper, not a real kind of element");
+    }
 
     private final Vec2 position;
     private final double size;

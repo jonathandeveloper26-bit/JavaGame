@@ -78,4 +78,9 @@ public final class Turtle extends AbstractElement {
             level.publish(new GameEvent(EventType.TURTLE_WOKE, this, moved));
         }
     }
+
+    @Override
+    public <R> R accept(ElementVisitor<R> visitor) {
+        return visitor.visitTurtle(this);
+    }
 }

@@ -51,6 +51,7 @@ class InProgressTest {
     void aLevelInProgressIsNotOver() {
         assertFalse(inProgress.isOver());
         assertFalse(new InProgress().isOver());
+        assertFalse(new InProgress().isWon());
     }
 
     @Test

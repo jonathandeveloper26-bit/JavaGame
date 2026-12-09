@@ -11,7 +11,6 @@ import javafx.stage.Stage;
 import ripplepond.controller.GameController;
 import ripplepond.model.io.LevelFormatException;
 import ripplepond.model.level.Lost;
-import ripplepond.model.level.Won;
 import ripplepond.model.progress.GameSession;
 
 /**
@@ -148,7 +147,7 @@ public class FxApp extends Application {
 
     /** Moves to the right screen once a turn has won or lost the level. */
     private void levelFinished() {
-        if (controller.getLevel().getState() instanceof Won) {
+        if (controller.getLevel().getState().isWon()) {
             showLevelComplete();
         } else if (controller.getLevel().getState() instanceof Lost) {
             showGameOver();

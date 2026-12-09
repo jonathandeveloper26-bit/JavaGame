@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 
 import ripplepond.model.Balance;
 import ripplepond.model.element.Element;
+import ripplepond.model.element.ElementVisitor;
 import ripplepond.model.element.Frog;
 import ripplepond.model.element.LilyPad;
 import ripplepond.model.element.Placement;
@@ -47,6 +48,11 @@ class TurnEngineTest {
 
     /** A plain element for these tests. It never moves; it records the pushes it gets. */
     private static final class PlainElement implements Element {
+
+        @Override
+        public <R> R accept(ElementVisitor<R> visitor) {
+            throw new UnsupportedOperationException("test helper, not a real kind of element");
+        }
         private final Vec2 position;
         private final double size;
         private final List<Vec2> pushes = new ArrayList<>();
@@ -397,6 +403,11 @@ class TurnEngineTest {
 
     /** A pickup that records which frog collected it and then leaves the pond. */
     private static final class RecordingPickup extends Pickup {
+
+        @Override
+        public <R> R accept(ElementVisitor<R> visitor) {
+            throw new UnsupportedOperationException("test helper, not a real kind of element");
+        }
         private Frog collectedBy;
 
         RecordingPickup(Vec2 position) {

@@ -96,4 +96,9 @@ public final class Reed extends AbstractElement {
     public boolean blocksLine(Vec2 from, Vec2 to) {
         return liesBetween(from, to);
     }
+
+    @Override
+    public <R> R accept(ElementVisitor<R> visitor) {
+        return visitor.visitReed(this);
+    }
 }
