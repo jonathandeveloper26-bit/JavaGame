@@ -38,7 +38,7 @@ final class FxInputHandler {
     }
 
     private final GameController controller;
-    private final FxLevelView view;
+    private final TurnFeedback view;
 
     private Choice choice = Choice.MOVE;
     private ThrowableKind throwKind;
@@ -46,7 +46,13 @@ final class FxInputHandler {
     private MoveMode moveMode = WALK;
     private Vec2 moveTarget;
 
-    FxInputHandler(GameController controller, FxLevelView view) {
+    /**
+     * Makes an input handler.
+     *
+     * @param controller the game being played
+     * @param view       where to show messages and the result of each choice
+     */
+    FxInputHandler(GameController controller, TurnFeedback view) {
         this.controller = controller;
         this.view = view;
     }

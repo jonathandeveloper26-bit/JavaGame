@@ -31,7 +31,7 @@ import ripplepond.model.level.Pond;
  * The canvas fills whatever space the window gives it. {@link PixelMapping} fits the 3:2
  * river inside that space, centred, and the margins around it are drawn dark.
  */
-final class FxLevelView implements PondListener {
+final class FxLevelView implements PondListener, TurnFeedback {
 
     /** Starting canvas size. The canvas then follows the window. */
     static final double CANVAS_WIDTH = 720;
@@ -126,7 +126,8 @@ final class FxLevelView implements PondListener {
     // ------------------------------------------------------------------ actions
 
     /** Redraws the level and refreshes the bars, labels and buttons from the model. */
-    void refresh() {
+    @Override
+    public void refresh() {
         redraw();
         Level level = controller.getLevel();
         if (level != null) {
@@ -147,7 +148,8 @@ final class FxLevelView implements PondListener {
     }
 
     /** Called after a turn: redraws, then tells the screen owner if the level is over. */
-    void afterTurn() {
+    @Override
+    public void afterTurn() {
         refresh();
         Level level = controller.getLevel();
         if (level != null && level.getState().isOver()) {
@@ -160,7 +162,8 @@ final class FxLevelView implements PondListener {
      *
      * @param text the message; blank messages are ignored
      */
-    void say(String text) {
+    @Override
+    public void say(String text) {
         messageBar.say(text);
     }
 
