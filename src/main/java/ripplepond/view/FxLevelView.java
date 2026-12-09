@@ -12,23 +12,15 @@ import java.util.Random;
 import java.util.Set;
 
 import javafx.animation.AnimationTimer;
-import javafx.animation.Interpolator;
-import javafx.animation.KeyFrame;
-import javafx.animation.KeyValue;
-import javafx.animation.Timeline;
 import javafx.geometry.Insets;
-import javafx.geometry.Pos;
 import javafx.scene.Cursor;
 import javafx.scene.Parent;
 import javafx.scene.canvas.Canvas;
 import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
-import javafx.scene.control.ProgressBar;
 import javafx.scene.image.Image;
-import javafx.scene.image.ImageView;
 import javafx.scene.layout.BorderPane;
-import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
@@ -41,7 +33,6 @@ import javafx.scene.text.Font;
 import javafx.scene.text.FontWeight;
 import javafx.scene.text.Text;
 import javafx.scene.text.TextAlignment;
-import javafx.util.Duration;
 import ripplepond.controller.GameController;
 import ripplepond.model.Balance;
 import ripplepond.model.element.Element;
@@ -64,7 +55,6 @@ import ripplepond.model.level.Level;
 import ripplepond.model.level.Pond;
 import ripplepond.model.level.Won;
 import ripplepond.model.movement.MoveMode;
-import ripplepond.model.progress.Rank;
 import ripplepond.model.ripple.Ripple;
 
 /**
@@ -132,16 +122,7 @@ final class FxLevelView implements PondListener {
     private final BorderPane root = new BorderPane();
     private final Canvas canvas = new Canvas(CANVAS_WIDTH, CANVAS_HEIGHT);
     private final StackPane canvasHolder = new StackPane(canvas);
-    private final Label levelTitle = new Label();
-    private final Label levelSub = new Label();
-    private final Label healthValue = new Label();
-    private final Label energyValue = new Label();
-    private final Label xpValue = new Label();
-    private final Label turnValue = new Label();
-    private final ProgressBar healthBar = bar("health");
-    private final ProgressBar energyBar = bar("energy");
-    private final ProgressBar xpBar = bar("xp");
-    private final ProgressBar turnBar = bar("turns");
+    private final LevelHud hud = new LevelHud();
     private final Map<ThrowableKind, Button> bagButtons = new EnumMap<>(ThrowableKind.class);
     private final Map<MoveMode, Button> moveButtons = new LinkedHashMap<>();
 
@@ -193,53 +174,13 @@ final class FxLevelView implements PondListener {
         canvas.heightProperty().addListener((obs, oldV, newV) -> redraw());
 
         root.getStyleClass().add("level-root");
-        root.setTop(buildHud());
+        root.setTop(hud.node());
         root.setCenter(canvasHolder);
         root.setRight(buildSidePanel());
         root.setBottom(messageBar.node());
     }
 
     // ------------------------------------------------------------------ widgets
-
-    private static ProgressBar bar(String style) {
-        ProgressBar bar = new ProgressBar(0);
-        bar.getStyleClass().add(style);
-        bar.setPrefWidth(190);
-        return bar;
-    }
-
-    private HBox buildHud() {
-        levelTitle.getStyleClass().add("hud-title");
-        levelSub.getStyleClass().add("hud-sub");
-        VBox title = new VBox(1, levelTitle, levelSub);
-        title.setAlignment(Pos.CENTER_LEFT);
-        title.setMinWidth(110);
-
-        for (Label value : List.of(healthValue, energyValue, xpValue, turnValue)) {
-            value.getStyleClass().add("hud-value");
-        }
-        HBox hud = new HBox(26, title,
-                statBlock("icon_heart", "Health", healthValue, healthBar),
-                statBlock("icon_bolt", "Energy", energyValue, energyBar),
-                statBlock("icon_star", "Rank", xpValue, xpBar),
-                statBlock("icon_turn", "Turn", turnValue, turnBar));
-        hud.getStyleClass().add("hud");
-        hud.setAlignment(Pos.CENTER_LEFT);
-        return hud;
-    }
-
-    private static VBox statBlock(String icon, String name, Label value, ProgressBar bar) {
-        Label label = new Label(name);
-        label.getStyleClass().add("hud-name");
-        Region spacer = new Region();
-        HBox.setHgrow(spacer, Priority.ALWAYS);
-        HBox top = new HBox(7, Fx.picture(icon, 24), label, spacer, value);
-        top.setAlignment(Pos.CENTER_LEFT);
-        VBox block = new VBox(5, top, bar);
-        block.setPrefWidth(190);
-        HBox.setHgrow(block, Priority.SOMETIMES);
-        return block;
-    }
 
     private VBox buildSidePanel() {
         VBox panel = new VBox(10);
@@ -401,42 +342,9 @@ final class FxLevelView implements PondListener {
     // ------------------------------------------------------------------ labels and bars
 
     private void updateLabels(Level level) {
-        Frog frog = level.getPond().getFrog();
-        Rank rank = frog.getRank();
-        int xp = controller.getSession().getProgress().getXp();
-
-        levelTitle.setText("LEVEL " + (controller.getSession().getCurrentIndex() + 1));
-        levelSub.setText("of " + controller.getSession().levelCount());
-
-        healthValue.setText(frog.getHealth() + " / " + rank.maxHealth());
-        animateBar(healthBar, frog.getHealth() / (double) rank.maxHealth());
-        energyValue.setText(String.format("%.0f / %d", frog.getEnergy(), rank.maxEnergy()));
-        animateBar(energyBar, frog.getEnergy() / rank.maxEnergy());
-
-        int rankNumber = rank.ordinal() + 1;
-        double xpFraction;
-        if (rank.ordinal() + 1 < Rank.values().length) {
-            Rank next = Rank.values()[rank.ordinal() + 1];
-            xpValue.setText("Rank " + rankNumber + "  " + xp + " / " + next.xpNeeded() + " XP");
-            xpFraction = (xp - rank.xpNeeded()) / (double) (next.xpNeeded() - rank.xpNeeded());
-        } else {
-            xpValue.setText("Rank " + rankNumber + "  max");
-            xpFraction = 1;
-        }
-        animateBar(xpBar, Math.max(0, Math.min(1, xpFraction)));
-
-        turnValue.setText(level.getTurn() + " / " + level.getTurnLimit());
-        animateBar(turnBar, level.getTurn() / (double) level.getTurnLimit());
-        if (level.getTurn() >= 0.8 * level.getTurnLimit()) {
-            if (!turnBar.getStyleClass().contains("late")) {
-                turnBar.getStyleClass().add("late");
-            }
-        } else {
-            turnBar.getStyleClass().remove("late");
-        }
-
+        hud.update(level, controller.getSession());
         ThrowBagView.update(level.getBag(), bagButtons);
-        highlightChoices(frog);
+        highlightChoices(level.getPond().getFrog());
     }
 
     private void highlightChoices(Frog frog) {
@@ -463,18 +371,6 @@ final class FxLevelView implements PondListener {
         if (on) {
             card.getStyleClass().add("selected");
         }
-    }
-
-    private static void animateBar(ProgressBar bar, double target) {
-        Object running = bar.getProperties().get("timeline");
-        if (running instanceof Timeline timeline) {
-            timeline.stop();
-        }
-        Timeline timeline = new Timeline(new KeyFrame(Duration.millis(380),
-                new KeyValue(bar.progressProperty(), Math.max(0, Math.min(1, target)),
-                        Interpolator.EASE_BOTH)));
-        bar.getProperties().put("timeline", timeline);
-        timeline.play();
     }
 
     // ------------------------------------------------------------------ animation state
