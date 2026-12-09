@@ -1,6 +1,7 @@
 package ripplepond.model.element.predator;
 
 import ripplepond.model.Balance;
+import ripplepond.model.element.ElementVisitor;
 import ripplepond.model.geometry.Vec2;
 import ripplepond.model.level.Pond;
 
@@ -19,5 +20,10 @@ public final class Bird extends Predator {
     @Override
     protected boolean canEnter(Pond pond, Vec2 centre) {
         return true;
+    }
+
+    @Override
+    public <R> R accept(ElementVisitor<R> visitor) {
+        return visitor.visitBird(this);
     }
 }

@@ -61,4 +61,16 @@ public interface Element {
     default boolean blocksLine(Vec2 from, Vec2 to) {
         return false;
     }
+
+    /**
+     * Calls back the method of {@code visitor} that matches this element's class, for
+     * example {@link ElementVisitor#visitSnake} for a snake (the Visitor pattern). Each
+     * concrete element answers with its own method, so no caller has to test the
+     * element's class.
+     *
+     * @param visitor what to do for each kind of element
+     * @param <R>     what the visitor returns
+     * @return what the visitor returned for this element
+     */
+    <R> R accept(ElementVisitor<R> visitor);
 }

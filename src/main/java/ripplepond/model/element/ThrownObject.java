@@ -48,4 +48,9 @@ public final class ThrownObject extends FloatingObject {
     public ThrowableKind getKind() {
         return kind;
     }
+
+    @Override
+    public <R> R accept(ElementVisitor<R> visitor) {
+        return visitor.visitThrownObject(this);
+    }
 }

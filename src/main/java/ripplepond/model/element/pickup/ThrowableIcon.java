@@ -3,6 +3,7 @@ package ripplepond.model.element.pickup;
 import java.util.Objects;
 
 import ripplepond.model.Balance;
+import ripplepond.model.element.ElementVisitor;
 import ripplepond.model.element.Frog;
 import ripplepond.model.element.ThrowableKind;
 import ripplepond.model.event.EventType;
@@ -69,5 +70,10 @@ public final class ThrowableIcon extends Pickup {
         level.getBag().add(kind);
         level.getPond().remove(this);
         level.publish(new GameEvent(EventType.ICON_GATHERED, this, 1));
+    }
+
+    @Override
+    public <R> R accept(ElementVisitor<R> visitor) {
+        return visitor.visitThrowableIcon(this);
     }
 }

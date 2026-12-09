@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
+import ripplepond.model.element.ElementVisitor;
 import ripplepond.model.element.Frog;
 import ripplepond.model.geometry.Vec2;
 import ripplepond.model.level.Level;
@@ -23,6 +24,11 @@ class PickupTest {
 
     /** A pickup that remembers which frog collected it. */
     private static final class TestPickup extends Pickup {
+
+        @Override
+        public <R> R accept(ElementVisitor<R> visitor) {
+            throw new UnsupportedOperationException("test helper, not a real kind of element");
+        }
         private Frog collectedBy;
 
         TestPickup(Vec2 position, double size) {

@@ -1,6 +1,7 @@
 package ripplepond.model.element.predator;
 
 import ripplepond.model.Balance;
+import ripplepond.model.element.ElementVisitor;
 import ripplepond.model.geometry.Vec2;
 import ripplepond.model.level.AreaType;
 import ripplepond.model.level.Pond;
@@ -20,5 +21,10 @@ public final class Fish extends Predator {
     @Override
     protected boolean canEnter(Pond pond, Vec2 centre) {
         return pond.areaAt(centre) == AreaType.WATER && !pond.isInReed(centre);
+    }
+
+    @Override
+    public <R> R accept(ElementVisitor<R> visitor) {
+        return visitor.visitFish(this);
     }
 }

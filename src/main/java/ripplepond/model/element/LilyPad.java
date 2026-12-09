@@ -23,4 +23,9 @@ public final class LilyPad extends FloatingObject {
     public LilyPad(Vec2 position, double size) {
         super(position, size);
     }
+
+    @Override
+    public <R> R accept(ElementVisitor<R> visitor) {
+        return visitor.visitLilyPad(this);
+    }
 }

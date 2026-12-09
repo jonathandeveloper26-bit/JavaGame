@@ -1,6 +1,7 @@
 package ripplepond.model.element.pickup;
 
 import ripplepond.model.Balance;
+import ripplepond.model.element.ElementVisitor;
 import ripplepond.model.element.Frog;
 import ripplepond.model.geometry.Vec2;
 
@@ -39,5 +40,10 @@ public final class Minnow extends Food {
     @Override
     protected void applyTo(Frog frog) {
         frog.restoreEnergy(Balance.MINNOW_ENERGY);
+    }
+
+    @Override
+    public <R> R accept(ElementVisitor<R> visitor) {
+        return visitor.visitMinnow(this);
     }
 }

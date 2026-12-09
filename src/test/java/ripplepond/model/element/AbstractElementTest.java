@@ -24,6 +24,11 @@ class AbstractElementTest {
 
     /** The smallest possible concrete element. It records the pushes it felt. */
     private static final class TestElement extends AbstractElement {
+
+        @Override
+        public <R> R accept(ElementVisitor<R> visitor) {
+            throw new UnsupportedOperationException("test helper, not a real kind of element");
+        }
         private int ripplesFelt;
         private Vec2 lastPush;
 
