@@ -28,18 +28,8 @@ import javafx.scene.text.TextAlignment;
 import ripplepond.controller.GameController;
 import ripplepond.model.Balance;
 import ripplepond.model.element.Element;
-import ripplepond.model.element.FloatingObject;
 import ripplepond.model.element.Frog;
-import ripplepond.model.element.Reed;
 import ripplepond.model.element.ThrowableKind;
-import ripplepond.model.element.Turtle;
-import ripplepond.model.element.pickup.Food;
-import ripplepond.model.element.pickup.Pickup;
-import ripplepond.model.element.pickup.ThrowableIcon;
-import ripplepond.model.element.predator.Bird;
-import ripplepond.model.element.predator.Fish;
-import ripplepond.model.element.predator.Predator;
-import ripplepond.model.element.predator.Snake;
 import ripplepond.model.event.GameEvent;
 import ripplepond.model.event.PondListener;
 import ripplepond.model.geometry.Vec2;
@@ -73,13 +63,6 @@ final class FxLevelView implements PondListener {
     private static final double FROG_HOP_BASE_SECONDS = 0.30;
     private static final double GLIDE_SECONDS = 0.55;
     private static final double RIPPLE_GROW_SECONDS = 0.70;
-
-    /** Layers, so that things overlap the right way round. */
-    private static final int UNDERWATER = 0;
-    private static final int SURFACE = 10;
-    private static final int PICKUPS = 15;
-    private static final int FROG_LAYER = 20;
-    private static final int AIR = 30;
 
     /** A scenery item on a bank. */
     private record Decor(String sprite, double x, double y, double size, double phase) {
@@ -651,116 +634,50 @@ final class FxLevelView implements PondListener {
         born.keySet().retainAll(present);
 
         // stable sort: by layer, and top to bottom inside a layer
-        ordered.sort(Comparator.comparingInt(FxLevelView::layerOf));
+        ordered.sort(Comparator.comparing(element -> Looks.of(element).layer()));
         boolean frogDone = false;
         for (Element element : ordered) {
-            if (!frogDone && layerOf(element) > FROG_LAYER) {
+            ElementLook look = Looks.of(element);
+            if (!frogDone && look.layer().isAboveFrog()) {
                 drawFrog(g, map, pond);
                 frogDone = true;
             }
-            drawElement(g, map, pond, element);
+            drawElement(g, map, element, look);
         }
         if (!frogDone) {
             drawFrog(g, map, pond);
         }
     }
 
-    private static int layerOf(Element element) {
-        if (element instanceof Bird) {
-            return AIR;
-        }
-        if (element instanceof Fish || element instanceof Turtle) {
-            return UNDERWATER;
-        }
-        if (element instanceof Pickup) {
-            return PICKUPS;
-        }
-        return SURFACE;
-    }
-
-    private static double visualScale(String sprite) {
-        if (sprite == null) {
-            return 1;
-        }
-        return switch (sprite) {
-            case "fly" -> 1.9;
-            case "breadcrumb" -> 1.8;
-            case "minnow" -> 1.7;
-            case "icon_twig", "icon_plank", "icon_log" -> 1.4;
-            case "bird" -> 1.4;
-            case "fish" -> 1.35;
-            case "snake" -> 1.25;
-            case "turtle", "reed" -> 1.1;
-            default -> 1;
-        };
-    }
-
-    private void drawElement(GraphicsContext g, PixelMapping map, Pond pond, Element element) {
+    private void drawElement(GraphicsContext g, PixelMapping map, Element element, ElementLook look) {
         Motion motion = motionOf(element, false);
-        PixelMapping.Point p = map.toPixels(new Vec2(motion.x(time), motion.y(time)));
-        String name = SpriteNames.of(element).orElse(null);
-        Image image = name == null ? null : Sprites.get(name);
+        double mx = motion.x(time);
+        double my = motion.y(time);
+        PixelMapping.Point p = map.toPixels(new Vec2(mx, my));
         double d = element.getSize() * map.scale();
-        double phase = (System.identityHashCode(element) % 628) / 100.0;
-        double shown = d * visualScale(name);
-        double height = image == null ? shown : shown * image.getHeight() / image.getWidth();
-
-        double x = p.x();
-        double y = p.y();
-        double rotation = 0;
-        double alpha = 1;
-        double stretch = 1;
 
         // a new object drops in with a bounce
         double age = time - born.getOrDefault(element, -10.0);
         double drop = age < 0.5 ? 1 - Easing.outBounce(age / 0.5) : 0;
+        ElementLook.Moment moment = new ElementLook.Moment(time,
+                (System.identityHashCode(element) % 628) / 100.0, d, drop,
+                Draw.headingDegrees(mx, my, frogDrawnX(), frogDrawnY()));
 
-        if (element instanceof FloatingObject) {
-            y += Easing.wobble(time, 0.45, phase, d * 0.03) - drop * d * 0.9;
-            rotation = Easing.wobble(time, 0.12, phase, 3.5);
-            Draw.shadow(g, p.x() + d * 0.05, p.y() + d * 0.12, d * 0.95 * (1 - drop * 0.3),
-                    d * 0.7 * (1 - drop * 0.3), 0.20 * (1 - drop * 0.5));
-        } else if (element instanceof Reed) {
-            rotation = Easing.wobble(time, 0.25, phase, 2.5);
-            Draw.shadow(g, p.x() + d * 0.05, p.y() + d * 0.15, d * 0.9, d * 0.6, 0.18);
-        } else if (element instanceof Turtle turtle) {
-            stretch = 1 + 0.025 * Math.sin(time * 1.8 + phase);
-            if (turtle.isAwake()) {
-                rotation = Easing.wobble(time, 0.6, phase, 6);
-            } else {
-                drawSleepyZs(g, p.x(), p.y(), d);
-            }
-        } else if (element instanceof Fish) {
-            rotation = Draw.headingDegrees(motion.x(time), motion.y(time),
-                    frogDrawnX(), frogDrawnY()) + Easing.wobble(time, 2.2, phase, 5);
-        } else if (element instanceof Snake) {
-            rotation = Easing.wobble(time, 0.8, phase, 9);
-            Draw.shadow(g, p.x() + d * 0.04, p.y() + d * 0.2, d * 0.9, d * 0.5, 0.2);
-        } else if (element instanceof Bird) {
-            rotation = Draw.headingDegrees(motion.x(time), motion.y(time),
-                    frogDrawnX(), frogDrawnY());
-            stretch = 0.85 + 0.15 * Math.abs(Math.sin(time * 9 + phase));
-            y += Easing.wobble(time, 0.7, phase, d * 0.08);
-            // the bird's shadow slides over the water below it
-            Draw.shadow(g, p.x() + d * 0.5, p.y() + d * 0.9, d * 0.8 * stretch, d * 0.4, 0.18);
-        } else if (element instanceof Pickup) {
-            drawPickupGlow(g, element, p.x(), p.y() + Easing.wobble(time, 0.8, phase, d * 0.15), d, phase);
-            y += Easing.wobble(time, 0.8, phase, d * 0.15);
-            stretch = 1 + 0.07 * Math.sin(time * 3.2 + phase);
-            if (element instanceof Food && "fly".equals(name)) {
-                x += Math.sin(time * 7 + phase) * d * 0.25;
-                y += Math.cos(time * 9 + phase) * d * 0.25;
-                stretch = 0.8 + 0.2 * Math.abs(Math.sin(time * 38 + phase));
-            }
-        }
-
+        look.drawUnder(g, p.x(), p.y(), moment);
+        Pose pose = look.pose(moment);
+        double x = p.x() + pose.dx();
+        double y = p.y() + pose.dy();
+        Image image = Sprites.get(look.sprite());
         if (image == null) {
-            g.setFill(element instanceof Predator ? Color.web("#d64541") : Color.web("#b07a4a"));
+            g.setFill(look.isDangerous() ? Color.web("#d64541") : Color.web("#b07a4a"));
             g.fillOval(x - d / 2, y - d / 2, d, d);
             return;
         }
+        double shown = d * look.scale();
+        double height = shown * image.getHeight() / image.getWidth();
         double scaleIn = 1 + drop * 0.5;
-        Draw.sprite(g, image, x, y, shown * stretch * scaleIn, height * scaleIn, rotation, alpha);
+        Draw.sprite(g, image, x, y, shown * pose.stretch() * scaleIn,
+                height * scaleIn, pose.rotation(), 1);
     }
 
     private double frogDrawnX() {
@@ -773,40 +690,13 @@ final class FxLevelView implements PondListener {
         return m == null ? lastLevel.getPond().getFrog().getPosition().getY() : m.y(time);
     }
 
-    private void drawPickupGlow(GraphicsContext g, Element element, double x, double y, double d,
-            double phase) {
-        double pulse = 0.5 + 0.5 * Math.sin(time * 3 + phase);
-        double r = d * (element instanceof ThrowableIcon ? 1.15 : 1.05) * (0.9 + 0.2 * pulse);
-        g.setFill(Color.rgb(255, 244, 170, 0.22 + 0.18 * pulse));
-        g.fillOval(x - r, y - r, 2 * r, 2 * r);
-        if (element instanceof ThrowableIcon) {
-            g.setStroke(Color.rgb(255, 255, 255, 0.55 + 0.3 * pulse));
-            g.setLineWidth(2);
-            g.setLineDashes(6, 6);
-            g.setLineDashOffset(-time * 12);
-            g.strokeOval(x - r, y - r, 2 * r, 2 * r);
-            g.setLineDashes((double[]) null);
-        }
-    }
-
-    /** Little "z"s that float up from a sleeping turtle. */
-    private void drawSleepyZs(GraphicsContext g, double x, double y, double d) {
-        g.setTextAlign(TextAlignment.CENTER);
-        for (int i = 0; i < 3; i++) {
-            double t = (time * 0.35 + i / 3.0) % 1.0;
-            double size = d * (0.22 + 0.22 * t);
-            g.setFont(Font.font("Segoe UI", FontWeight.BOLD, Math.max(8, size)));
-            g.setFill(Color.rgb(255, 255, 255, Math.sin(Math.PI * t) * 0.9));
-            g.fillText("z", x + d * (0.45 + 0.35 * t), y - d * (0.25 + 0.85 * t));
-        }
-    }
-
     private void drawFrog(GraphicsContext g, PixelMapping map, Pond pond) {
         Frog frog = pond.getFrog();
+        ElementLook look = Looks.of(frog);
         Motion motion = motionOf(frog, true);
         PixelMapping.Point p = map.toPixels(new Vec2(motion.x(time), motion.y(time)));
         double lift = motion.lift(time) * map.scale();
-        double size = frog.getSize() * map.scale() * 1.5;
+        double size = frog.getSize() * map.scale() * look.scale();
         boolean airborne = motion.lift(time) > 0.0005;
         double breathe = airborne ? 1 : 1 + 0.025 * Math.sin(time * 2.4);
         double squash = motion.squash(time) * breathe;
@@ -814,7 +704,7 @@ final class FxLevelView implements PondListener {
         // the shadow stays on the ground and shrinks while the frog is in the air
         double shrink = Math.max(0.45, 1 - lift / (size * 2));
         Draw.shadow(g, p.x(), p.y() + size * 0.22, size * 0.75 * shrink, size * 0.34 * shrink, 0.30);
-        Draw.sprite(g, Sprites.get("frog"), p.x(), p.y() - lift - size * 0.04, size / squash,
+        Draw.sprite(g, Sprites.get(look.sprite()), p.x(), p.y() - lift - size * 0.04, size / squash,
                 size * squash, frogAngle, 1);
         hurt.drawOnFrog(g, p.x(), p.y() - lift, size, time);
     }
