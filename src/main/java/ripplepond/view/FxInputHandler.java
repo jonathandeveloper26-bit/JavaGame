@@ -157,8 +157,10 @@ final class FxInputHandler {
         try {
             controller.reset();
             clearPending();
-            view.say("The level was restarted.");
+            // Refresh first: it shows the reloaded level and empties the message bar,
+            // so this message must come after it to be seen.
             view.refresh();
+            view.say("The level was restarted.");
         } catch (LevelFormatException e) {
             view.say("Could not reload the level: " + e.getMessage());
         }

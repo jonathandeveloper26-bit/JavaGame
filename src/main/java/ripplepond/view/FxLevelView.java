@@ -1,41 +1,22 @@
 package ripplepond.view;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
-import java.util.Deque;
-import java.util.EnumMap;
 import java.util.IdentityHashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 
 import javafx.animation.AnimationTimer;
-import javafx.animation.FadeTransition;
-import javafx.animation.Interpolator;
-import javafx.animation.KeyFrame;
-import javafx.animation.KeyValue;
-import javafx.animation.Timeline;
-import javafx.geometry.Insets;
-import javafx.geometry.Pos;
 import javafx.scene.Cursor;
 import javafx.scene.Parent;
 import javafx.scene.canvas.Canvas;
 import javafx.scene.canvas.GraphicsContext;
-import javafx.scene.control.Button;
-import javafx.scene.control.Label;
-import javafx.scene.control.ProgressBar;
 import javafx.scene.image.Image;
-import javafx.scene.image.ImageView;
 import javafx.scene.layout.BorderPane;
-import javafx.scene.layout.HBox;
-import javafx.scene.layout.Priority;
-import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
-import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
 import javafx.scene.paint.CycleMethod;
 import javafx.scene.paint.LinearGradient;
@@ -44,7 +25,6 @@ import javafx.scene.text.Font;
 import javafx.scene.text.FontWeight;
 import javafx.scene.text.Text;
 import javafx.scene.text.TextAlignment;
-import javafx.util.Duration;
 import ripplepond.controller.GameController;
 import ripplepond.model.Balance;
 import ripplepond.model.element.Element;
@@ -67,7 +47,6 @@ import ripplepond.model.level.Level;
 import ripplepond.model.level.Pond;
 import ripplepond.model.level.Won;
 import ripplepond.model.movement.MoveMode;
-import ripplepond.model.progress.Rank;
 import ripplepond.model.ripple.Ripple;
 
 /**
@@ -94,7 +73,6 @@ final class FxLevelView implements PondListener {
     private static final double FROG_HOP_BASE_SECONDS = 0.30;
     private static final double GLIDE_SECONDS = 0.55;
     private static final double RIPPLE_GROW_SECONDS = 0.70;
-    private static final double HURT_SECONDS = 0.45;
 
     /** Layers, so that things overlap the right way round. */
     private static final int UNDERWATER = 0;
@@ -110,7 +88,7 @@ final class FxLevelView implements PondListener {
     private final GameController controller;
     private final Runnable onLevelOver;
     private final FxInputHandler input;
-    private final Deque<String> messages = new ArrayDeque<>();
+    private final MessageBar messageBar = new MessageBar();
 
     // animation state
     private final Particles particles = new Particles();
@@ -126,29 +104,16 @@ final class FxLevelView implements PondListener {
     private double lastHopDelay;
     private double frogAngle;
     private double frogTargetAngle;
-    private double hurtTime = -10;
-    private String banner;
-    private double bannerStart = -10;
+    private final HurtFlash hurt = new HurtFlash();
+    private final Banner banner = new Banner();
     private Vec2 hover;
 
     // widgets
     private final BorderPane root = new BorderPane();
     private final Canvas canvas = new Canvas(CANVAS_WIDTH, CANVAS_HEIGHT);
     private final StackPane canvasHolder = new StackPane(canvas);
-    private final Label levelTitle = new Label();
-    private final Label levelSub = new Label();
-    private final Label healthValue = new Label();
-    private final Label energyValue = new Label();
-    private final Label xpValue = new Label();
-    private final Label turnValue = new Label();
-    private final ProgressBar healthBar = bar("health");
-    private final ProgressBar energyBar = bar("energy");
-    private final ProgressBar xpBar = bar("xp");
-    private final ProgressBar turnBar = bar("turns");
-    private final Label toastMain = new Label();
-    private final Label toastDim = new Label();
-    private final Map<ThrowableKind, Button> bagButtons = new EnumMap<>(ThrowableKind.class);
-    private final Map<MoveMode, Button> moveButtons = new LinkedHashMap<>();
+    private final LevelHud hud = new LevelHud();
+    private final ControlPanel controls;
 
     /** Advances the animation clock each frame and redraws. Stopped when the screen is hidden. */
     private final AnimationTimer waveTimer = new AnimationTimer() {
@@ -175,6 +140,7 @@ final class FxLevelView implements PondListener {
         this.controller = controller;
         this.onLevelOver = onLevelOver;
         this.input = new FxInputHandler(controller, this);
+        this.controls = new ControlPanel(input);
 
         canvas.setCursor(Cursor.CROSSHAIR);
         canvas.setOnMouseClicked(event -> {
@@ -198,119 +164,10 @@ final class FxLevelView implements PondListener {
         canvas.heightProperty().addListener((obs, oldV, newV) -> redraw());
 
         root.getStyleClass().add("level-root");
-        root.setTop(buildHud());
+        root.setTop(hud.node());
         root.setCenter(canvasHolder);
-        root.setRight(buildSidePanel());
-        root.setBottom(buildToast());
-    }
-
-    // ------------------------------------------------------------------ widgets
-
-    private static ProgressBar bar(String style) {
-        ProgressBar bar = new ProgressBar(0);
-        bar.getStyleClass().add(style);
-        bar.setPrefWidth(190);
-        return bar;
-    }
-
-    private HBox buildHud() {
-        levelTitle.getStyleClass().add("hud-title");
-        levelSub.getStyleClass().add("hud-sub");
-        VBox title = new VBox(1, levelTitle, levelSub);
-        title.setAlignment(Pos.CENTER_LEFT);
-        title.setMinWidth(110);
-
-        for (Label value : List.of(healthValue, energyValue, xpValue, turnValue)) {
-            value.getStyleClass().add("hud-value");
-        }
-        HBox hud = new HBox(26, title,
-                statBlock("icon_heart", "Health", healthValue, healthBar),
-                statBlock("icon_bolt", "Energy", energyValue, energyBar),
-                statBlock("icon_star", "Rank", xpValue, xpBar),
-                statBlock("icon_turn", "Turn", turnValue, turnBar));
-        hud.getStyleClass().add("hud");
-        hud.setAlignment(Pos.CENTER_LEFT);
-        return hud;
-    }
-
-    private static VBox statBlock(String icon, String name, Label value, ProgressBar bar) {
-        Label label = new Label(name);
-        label.getStyleClass().add("hud-name");
-        Region spacer = new Region();
-        HBox.setHgrow(spacer, Priority.ALWAYS);
-        HBox top = new HBox(7, Fx.picture(icon, 24), label, spacer, value);
-        top.setAlignment(Pos.CENTER_LEFT);
-        VBox block = new VBox(5, top, bar);
-        block.setPrefWidth(190);
-        HBox.setHgrow(block, Priority.SOMETIMES);
-        return block;
-    }
-
-    private VBox buildSidePanel() {
-        VBox panel = new VBox(10);
-        panel.getStyleClass().add("side-panel");
-        panel.setPrefWidth(250);
-        panel.setMinWidth(250);
-
-        panel.getChildren().add(sectionTitle("THROW BAG"));
-        for (ThrowableKind kind : ThrowableKind.values()) {
-            Button card = ThrowBagView.card(kind);
-            card.setOnAction(event -> input.chooseThrow(kind));
-            bagButtons.put(kind, card);
-            panel.getChildren().add(card);
-        }
-
-        Label moveTitle = sectionTitle("MOVE");
-        VBox.setMargin(moveTitle, new Insets(10, 0, 0, 0));
-        panel.getChildren().add(moveTitle);
-        addMoveCard(panel, "Walk", FxInputHandler.WALK);
-        addMoveCard(panel, "Hop", FxInputHandler.HOP);
-        addMoveCard(panel, "Swim", FxInputHandler.SWIM);
-
-        Region spacer = new Region();
-        VBox.setVgrow(spacer, Priority.ALWAYS);
-        GameButton endTurn = new GameButton("End turn", "");
-        endTurn.setMinWidth(0);
-        endTurn.setMaxWidth(Double.MAX_VALUE);
-        endTurn.setOnAction(event -> input.endTurn());
-        GameButton reset = new GameButton("Reset", "ghost small");
-        reset.setMinWidth(0);
-        reset.setMaxWidth(Double.MAX_VALUE);
-        reset.setOnAction(event -> input.reset());
-        VBox.setMargin(endTurn, new Insets(0, 0, 4, 0));
-        panel.getChildren().addAll(spacer, endTurn, reset);
-        return panel;
-    }
-
-    private static Label sectionTitle(String text) {
-        Label label = new Label(text);
-        label.getStyleClass().add("section-title");
-        return label;
-    }
-
-    private void addMoveCard(VBox panel, String name, MoveMode mode) {
-        Label title = new Label(name);
-        title.getStyleClass().add("card-title");
-        Label caption = new Label();
-        caption.getStyleClass().add("caption");
-        VBox text = new VBox(0, title, caption);
-        Button card = new Button();
-        card.setGraphic(text);
-        card.getStyleClass().add("card-button");
-        card.setMaxWidth(Double.MAX_VALUE);
-        card.getProperties().put("caption", caption);
-        card.setOnAction(event -> input.chooseMove(mode));
-        moveButtons.put(mode, card);
-        panel.getChildren().add(card);
-    }
-
-    private VBox buildToast() {
-        toastMain.getStyleClass().add("toast-text");
-        toastDim.getStyleClass().add("toast-text-dim");
-        VBox toast = new VBox(2, toastMain, toastDim);
-        toast.getStyleClass().add("toast");
-        toast.setMinHeight(62);
-        return toast;
+        root.setRight(controls.node());
+        root.setBottom(messageBar.node());
     }
 
     /** Returns the screen's root node for the scene. */
@@ -355,20 +212,7 @@ final class FxLevelView implements PondListener {
      * @param text the message; blank messages are ignored
      */
     void say(String text) {
-        if (text == null || text.isBlank()) {
-            return;
-        }
-        messages.addLast(text);
-        while (messages.size() > 2) {
-            messages.removeFirst();
-        }
-        List<String> lines = new ArrayList<>(messages);
-        toastMain.setText(lines.get(lines.size() - 1));
-        toastDim.setText(lines.size() > 1 ? lines.get(0) : "");
-        FadeTransition fade = new FadeTransition(Duration.millis(260), toastMain);
-        fade.setFromValue(0.2);
-        fade.setToValue(1);
-        fade.play();
+        messageBar.say(text);
     }
 
     // ------------------------------------------------------------------ events
@@ -391,12 +235,12 @@ final class FxLevelView implements PondListener {
                 particles.splash(x, y, 0.5, lastHopDelay);
             }
             case FROG_HURT -> {
-                hurtTime = time;
+                hurt.hit(time);
                 particles.hurt(x, y);
             }
             case FOOD_EATEN, ICON_GATHERED -> particles.sparkles(x, y, 10, lastHopDelay);
             case RANK_GAINED -> {
-                showBanner("RANK UP!");
+                banner.show("RANK UP!", time);
                 particles.confetti(Pond.WIDTH, 40);
             }
             case LEVEL_WON -> particles.confetti(Pond.WIDTH, 40);
@@ -420,88 +264,11 @@ final class FxLevelView implements PondListener {
         };
     }
 
-    private void showBanner(String text) {
-        banner = text;
-        bannerStart = time;
-    }
-
     // ------------------------------------------------------------------ labels and bars
 
     private void updateLabels(Level level) {
-        Frog frog = level.getPond().getFrog();
-        Rank rank = frog.getRank();
-        int xp = controller.getSession().getProgress().getXp();
-
-        levelTitle.setText("LEVEL " + (controller.getSession().getCurrentIndex() + 1));
-        levelSub.setText("of " + controller.getSession().levelCount());
-
-        healthValue.setText(frog.getHealth() + " / " + rank.maxHealth());
-        animateBar(healthBar, frog.getHealth() / (double) rank.maxHealth());
-        energyValue.setText(String.format("%.0f / %d", frog.getEnergy(), rank.maxEnergy()));
-        animateBar(energyBar, frog.getEnergy() / rank.maxEnergy());
-
-        int rankNumber = rank.ordinal() + 1;
-        double xpFraction;
-        if (rank.ordinal() + 1 < Rank.values().length) {
-            Rank next = Rank.values()[rank.ordinal() + 1];
-            xpValue.setText("Rank " + rankNumber + "  " + xp + " / " + next.xpNeeded() + " XP");
-            xpFraction = (xp - rank.xpNeeded()) / (double) (next.xpNeeded() - rank.xpNeeded());
-        } else {
-            xpValue.setText("Rank " + rankNumber + "  max");
-            xpFraction = 1;
-        }
-        animateBar(xpBar, Math.max(0, Math.min(1, xpFraction)));
-
-        turnValue.setText(level.getTurn() + " / " + level.getTurnLimit());
-        animateBar(turnBar, level.getTurn() / (double) level.getTurnLimit());
-        if (level.getTurn() >= 0.8 * level.getTurnLimit()) {
-            if (!turnBar.getStyleClass().contains("late")) {
-                turnBar.getStyleClass().add("late");
-            }
-        } else {
-            turnBar.getStyleClass().remove("late");
-        }
-
-        ThrowBagView.update(level.getBag(), bagButtons);
-        highlightChoices(frog);
-    }
-
-    private void highlightChoices(Frog frog) {
-        for (Map.Entry<ThrowableKind, Button> entry : bagButtons.entrySet()) {
-            boolean on = input.choosingThrow() && input.pending().throwKind() == entry.getKey();
-            setSelected(entry.getValue(), on);
-        }
-        for (Map.Entry<MoveMode, Button> entry : moveButtons.entrySet()) {
-            MoveMode mode = entry.getKey();
-            Button card = entry.getValue();
-            setSelected(card, input.choosingMove() && input.moveMode() == mode);
-            boolean locked = mode == FxInputHandler.SWIM && !frog.getRank().canSwim();
-            card.setDisable(locked);
-            if (card.getProperties().get("caption") instanceof Label caption) {
-                caption.setText(locked ? "Unlocks at rank 3" : String.format(
-                        "%.0f energy per %.2f  -  up to %.2f", mode.energyPerUnit(),
-                        Balance.MOVE_UNIT, mode.maxDistance(frog)));
-            }
-        }
-    }
-
-    private static void setSelected(Button card, boolean on) {
-        card.getStyleClass().remove("selected");
-        if (on) {
-            card.getStyleClass().add("selected");
-        }
-    }
-
-    private static void animateBar(ProgressBar bar, double target) {
-        Object running = bar.getProperties().get("timeline");
-        if (running instanceof Timeline timeline) {
-            timeline.stop();
-        }
-        Timeline timeline = new Timeline(new KeyFrame(Duration.millis(380),
-                new KeyValue(bar.progressProperty(), Math.max(0, Math.min(1, target)),
-                        Interpolator.EASE_BOTH)));
-        bar.getProperties().put("timeline", timeline);
-        timeline.play();
+        hud.update(level, controller.getSession());
+        controls.update(level);
     }
 
     // ------------------------------------------------------------------ animation state
@@ -518,6 +285,7 @@ final class FxLevelView implements PondListener {
             return;
         }
         lastLevel = level;
+        messageBar.clear();
         motions.clear();
         born.clear();
         particles.clear();
@@ -526,7 +294,7 @@ final class FxLevelView implements PondListener {
         frogTargetAngle = 0;
         lastTurn = level.getTurn();
         turnClock = time - 10;
-        hurtTime = -10;
+        hurt.reset();
         Pond pond = level.getPond();
         for (Element element : pond.elementsInOrder()) {
             Vec2 at = element.getPosition();
@@ -536,7 +304,7 @@ final class FxLevelView implements PondListener {
         Vec2 frogAt = pond.getFrog().getPosition();
         motions.put(pond.getFrog(), Motion.resting(frogAt.getX(), frogAt.getY()));
         buildDecor(pond);
-        showBanner("Level " + (controller.getSession().getCurrentIndex() + 1));
+        banner.show("Level " + (controller.getSession().getCurrentIndex() + 1), time);
     }
 
     /** Scatters flowers, grass, rocks and bushes on the banks, the same way every time. */
@@ -641,11 +409,7 @@ final class FxLevelView implements PondListener {
         g.beginPath();
         g.rect(origin.x(), origin.y(), playWidth, playHeight);
         g.clip();
-        double hurtAge = time - hurtTime;
-        if (hurtAge < 0.35) { // a short shake when the frog is hurt
-            double strength = (1 - hurtAge / 0.35) * 7;
-            g.translate(Math.sin(time * 90) * strength, Math.cos(time * 77) * strength * 0.6);
-        }
+        hurt.shake(g, time);
 
         drawWater(g, map, origin, playWidth, playHeight);
         drawBanks(g, map, pond);
@@ -1052,22 +816,12 @@ final class FxLevelView implements PondListener {
         Draw.shadow(g, p.x(), p.y() + size * 0.22, size * 0.75 * shrink, size * 0.34 * shrink, 0.30);
         Draw.sprite(g, Sprites.get("frog"), p.x(), p.y() - lift - size * 0.04, size / squash,
                 size * squash, frogAngle, 1);
-
-        double hurtAge = time - hurtTime;
-        if (hurtAge < HURT_SECONDS) {
-            double flash = 1 - hurtAge / HURT_SECONDS;
-            g.setFill(Color.rgb(255, 60, 60, 0.55 * flash));
-            g.fillOval(p.x() - size * 0.4, p.y() - lift - size * 0.4, size * 0.8, size * 0.8);
-        }
+        hurt.drawOnFrog(g, p.x(), p.y() - lift, size, time);
     }
 
     private void drawOverlays(GraphicsContext g, PixelMapping map, PixelMapping.Point origin,
             double playWidth, double playHeight, Level level) {
-        double hurtAge = time - hurtTime;
-        if (hurtAge < HURT_SECONDS) {
-            g.setFill(Color.rgb(220, 30, 30, 0.30 * (1 - hurtAge / HURT_SECONDS)));
-            g.fillRect(origin.x(), origin.y(), playWidth, playHeight);
-        }
+        hurt.drawOnRiver(g, origin.x(), origin.y(), playWidth, playHeight, time);
         // a low-health glow around the edges
         Frog frog = level.getPond().getFrog();
         if (frog.getHealth() <= frog.getRank().maxHealth() * 0.3 && frog.isAlive()) {
@@ -1076,30 +830,7 @@ final class FxLevelView implements PondListener {
             g.setLineWidth(10);
             g.strokeRect(origin.x() + 5, origin.y() + 5, playWidth - 10, playHeight - 10);
         }
-        drawBanner(g, origin, playWidth, playHeight);
-    }
-
-    private void drawBanner(GraphicsContext g, PixelMapping.Point origin, double playWidth,
-            double playHeight) {
-        double age = time - bannerStart;
-        if (banner == null || age < 0 || age > 2.0) {
-            return;
-        }
-        double pop = Easing.outBack(age / 0.4);
-        double fade = age < 1.5 ? 1 : 1 - (age - 1.5) / 0.5;
-        double fontSize = playWidth * 0.06 * pop;
-        if (fontSize < 4) {
-            return;
-        }
-        double cx = origin.x() + playWidth / 2;
-        double cy = origin.y() + playHeight * 0.36 - age * 6;
-        g.setFont(Font.font("Segoe UI", FontWeight.EXTRA_BOLD, fontSize));
-        g.setTextAlign(TextAlignment.CENTER);
-        g.setLineWidth(Math.max(4, fontSize * 0.14));
-        g.setStroke(Color.rgb(16, 34, 46, 0.9 * fade));
-        g.strokeText(banner, cx, cy);
-        g.setFill(Color.rgb(255, 226, 90, fade));
-        g.fillText(banner, cx, cy);
+        banner.draw(g, origin.x(), origin.y(), playWidth, playHeight, time);
     }
 
     private PixelMapping mapping() {
