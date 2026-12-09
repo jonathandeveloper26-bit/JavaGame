@@ -9,7 +9,6 @@ import ripplepond.model.event.GameEvent;
 import ripplepond.model.io.LevelFormatException;
 import ripplepond.model.io.LevelLoader;
 import ripplepond.model.level.Level;
-import ripplepond.model.level.Won;
 
 /**
  * One play-through of the game: the five levels in order, which of them are unlocked,
@@ -131,7 +130,7 @@ public class GameSession {
         if (currentCompleted) {
             throw new IllegalStateException("this level has already been completed");
         }
-        if (!(level.getState() instanceof Won)) {
+        if (!level.getState().isWon()) {
             throw new IllegalStateException("only a won level can be completed: " + level.getState());
         }
         currentCompleted = true;

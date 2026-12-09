@@ -29,6 +29,16 @@ public final class Won implements LevelState {
         return true;
     }
 
+    /**
+     * Returns {@code true}: this is the won state.
+     *
+     * @return {@code true}
+     */
+    @Override
+    public boolean isWon() {
+        return true;
+    }
+
     @Override
     public String toString() {
         return "Won";

@@ -2,6 +2,7 @@ package ripplepond.model.level;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -16,6 +17,7 @@ class FinishedStateTest {
     @Test
     void aWonLevelIsOver() {
         assertTrue(new Won().isOver());
+        assertTrue(new Won().isWon());
     }
 
     @Test
@@ -29,6 +31,7 @@ class FinishedStateTest {
             Lost lost = new Lost(reason);
 
             assertTrue(lost.isOver(), reason.name());
+            assertFalse(lost.isWon(), reason.name());
             assertEquals(reason, lost.getReason());
         }
     }

@@ -9,7 +9,6 @@ import java.util.Optional;
 import ripplepond.controller.GameController;
 import ripplepond.model.element.Frog;
 import ripplepond.model.level.Level;
-import ripplepond.model.level.Won;
 import ripplepond.model.progress.Rank;
 
 /**
@@ -58,7 +57,7 @@ final class LevelSummary {
     static LevelSummary of(GameController controller) {
         Objects.requireNonNull(controller, "controller");
         Level level = controller.getLevel();
-        if (level == null || !(level.getState() instanceof Won)) {
+        if (level == null || !level.getState().isWon()) {
             throw new IllegalStateException("only a won level has a summary");
         }
         return new LevelSummary(level, controller.getXpGained(),

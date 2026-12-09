@@ -8,7 +8,6 @@ import ripplepond.model.event.PondListener;
 import ripplepond.model.io.LevelFormatException;
 import ripplepond.model.level.Level;
 import ripplepond.model.level.TurnAction;
-import ripplepond.model.level.Won;
 import ripplepond.model.progress.GameSession;
 
 /**
@@ -84,7 +83,7 @@ public class GameController {
         Objects.requireNonNull(action, "action");
         requireLevel();
         level.playTurn(action);
-        if (level.getState() instanceof Won) {
+        if (level.getState().isWon()) {
             xpGained = session.completeLevel(level);
         }
     }
@@ -109,7 +108,7 @@ public class GameController {
      */
     public boolean hasNextLevel() {
         return level != null
-                && level.getState() instanceof Won
+                && level.getState().isWon()
                 && session.isUnlocked(session.getCurrentIndex() + 1);
     }
 

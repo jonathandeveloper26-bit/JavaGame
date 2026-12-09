@@ -50,6 +50,11 @@ class EndRulesTest {
         public boolean isOver() {
             return false;
         }
+
+        @Override
+        public boolean isWon() {
+            return false;
+        }
     };
 
     private final EndRules rules = new EndRules();

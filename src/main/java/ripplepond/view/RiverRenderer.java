@@ -18,7 +18,6 @@ import ripplepond.model.element.ThrowableKind;
 import ripplepond.model.geometry.Vec2;
 import ripplepond.model.level.Level;
 import ripplepond.model.level.Pond;
-import ripplepond.model.level.Won;
 import ripplepond.model.movement.MoveMode;
 import ripplepond.model.ripple.Ripple;
 
@@ -90,7 +89,7 @@ final class RiverRenderer {
         hurt.shake(g, now);
 
         scenery.drawWater(g, origin.x(), origin.y(), width, height, now);
-        scenery.drawBanks(g, map, pond, level.getState() instanceof Won, now);
+        scenery.drawBanks(g, map, pond, level.getState().isWon(), now);
         drawRipples(g, map, pond);
         drawReachAndTargets(g, map, pond, hover);
         drawElements(g, map, pond);

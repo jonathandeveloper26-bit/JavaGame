@@ -52,6 +52,16 @@ public final class Lost implements LevelState {
         return true;
     }
 
+    /**
+     * Returns {@code false}: this level is not won.
+     *
+     * @return {@code false}
+     */
+    @Override
+    public boolean isWon() {
+        return false;
+    }
+
     @Override
     public String toString() {
         return "Lost(" + reason + ")";
