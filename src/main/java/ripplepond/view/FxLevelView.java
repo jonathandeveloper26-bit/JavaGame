@@ -3,28 +3,20 @@ package ripplepond.view;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
-import java.util.EnumMap;
 import java.util.IdentityHashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 
 import javafx.animation.AnimationTimer;
-import javafx.geometry.Insets;
 import javafx.scene.Cursor;
 import javafx.scene.Parent;
 import javafx.scene.canvas.Canvas;
 import javafx.scene.canvas.GraphicsContext;
-import javafx.scene.control.Button;
-import javafx.scene.control.Label;
 import javafx.scene.image.Image;
 import javafx.scene.layout.BorderPane;
-import javafx.scene.layout.Priority;
-import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
-import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
 import javafx.scene.paint.CycleMethod;
 import javafx.scene.paint.LinearGradient;
@@ -123,8 +115,7 @@ final class FxLevelView implements PondListener {
     private final Canvas canvas = new Canvas(CANVAS_WIDTH, CANVAS_HEIGHT);
     private final StackPane canvasHolder = new StackPane(canvas);
     private final LevelHud hud = new LevelHud();
-    private final Map<ThrowableKind, Button> bagButtons = new EnumMap<>(ThrowableKind.class);
-    private final Map<MoveMode, Button> moveButtons = new LinkedHashMap<>();
+    private final ControlPanel controls;
 
     /** Advances the animation clock each frame and redraws. Stopped when the screen is hidden. */
     private final AnimationTimer waveTimer = new AnimationTimer() {
@@ -151,6 +142,7 @@ final class FxLevelView implements PondListener {
         this.controller = controller;
         this.onLevelOver = onLevelOver;
         this.input = new FxInputHandler(controller, this);
+        this.controls = new ControlPanel(input);
 
         canvas.setCursor(Cursor.CROSSHAIR);
         canvas.setOnMouseClicked(event -> {
@@ -176,68 +168,8 @@ final class FxLevelView implements PondListener {
         root.getStyleClass().add("level-root");
         root.setTop(hud.node());
         root.setCenter(canvasHolder);
-        root.setRight(buildSidePanel());
+        root.setRight(controls.node());
         root.setBottom(messageBar.node());
-    }
-
-    // ------------------------------------------------------------------ widgets
-
-    private VBox buildSidePanel() {
-        VBox panel = new VBox(10);
-        panel.getStyleClass().add("side-panel");
-        panel.setPrefWidth(250);
-        panel.setMinWidth(250);
-
-        panel.getChildren().add(sectionTitle("THROW BAG"));
-        for (ThrowableKind kind : ThrowableKind.values()) {
-            Button card = ThrowBagView.card(kind);
-            card.setOnAction(event -> input.chooseThrow(kind));
-            bagButtons.put(kind, card);
-            panel.getChildren().add(card);
-        }
-
-        Label moveTitle = sectionTitle("MOVE");
-        VBox.setMargin(moveTitle, new Insets(10, 0, 0, 0));
-        panel.getChildren().add(moveTitle);
-        addMoveCard(panel, "Walk", FxInputHandler.WALK);
-        addMoveCard(panel, "Hop", FxInputHandler.HOP);
-        addMoveCard(panel, "Swim", FxInputHandler.SWIM);
-
-        Region spacer = new Region();
-        VBox.setVgrow(spacer, Priority.ALWAYS);
-        GameButton endTurn = new GameButton("End turn", "");
-        endTurn.setMinWidth(0);
-        endTurn.setMaxWidth(Double.MAX_VALUE);
-        endTurn.setOnAction(event -> input.endTurn());
-        GameButton reset = new GameButton("Reset", "ghost small");
-        reset.setMinWidth(0);
-        reset.setMaxWidth(Double.MAX_VALUE);
-        reset.setOnAction(event -> input.reset());
-        VBox.setMargin(endTurn, new Insets(0, 0, 4, 0));
-        panel.getChildren().addAll(spacer, endTurn, reset);
-        return panel;
-    }
-
-    private static Label sectionTitle(String text) {
-        Label label = new Label(text);
-        label.getStyleClass().add("section-title");
-        return label;
-    }
-
-    private void addMoveCard(VBox panel, String name, MoveMode mode) {
-        Label title = new Label(name);
-        title.getStyleClass().add("card-title");
-        Label caption = new Label();
-        caption.getStyleClass().add("caption");
-        VBox text = new VBox(0, title, caption);
-        Button card = new Button();
-        card.setGraphic(text);
-        card.getStyleClass().add("card-button");
-        card.setMaxWidth(Double.MAX_VALUE);
-        card.getProperties().put("caption", caption);
-        card.setOnAction(event -> input.chooseMove(mode));
-        moveButtons.put(mode, card);
-        panel.getChildren().add(card);
     }
 
     /** Returns the screen's root node for the scene. */
@@ -343,34 +275,7 @@ final class FxLevelView implements PondListener {
 
     private void updateLabels(Level level) {
         hud.update(level, controller.getSession());
-        ThrowBagView.update(level.getBag(), bagButtons);
-        highlightChoices(level.getPond().getFrog());
-    }
-
-    private void highlightChoices(Frog frog) {
-        for (Map.Entry<ThrowableKind, Button> entry : bagButtons.entrySet()) {
-            boolean on = input.choosingThrow() && input.pending().throwKind() == entry.getKey();
-            setSelected(entry.getValue(), on);
-        }
-        for (Map.Entry<MoveMode, Button> entry : moveButtons.entrySet()) {
-            MoveMode mode = entry.getKey();
-            Button card = entry.getValue();
-            setSelected(card, input.choosingMove() && input.moveMode() == mode);
-            boolean locked = mode == FxInputHandler.SWIM && !frog.getRank().canSwim();
-            card.setDisable(locked);
-            if (card.getProperties().get("caption") instanceof Label caption) {
-                caption.setText(locked ? "Unlocks at rank 3" : String.format(
-                        "%.0f energy per %.2f  -  up to %.2f", mode.energyPerUnit(),
-                        Balance.MOVE_UNIT, mode.maxDistance(frog)));
-            }
-        }
-    }
-
-    private static void setSelected(Button card, boolean on) {
-        card.getStyleClass().remove("selected");
-        if (on) {
-            card.getStyleClass().add("selected");
-        }
+        controls.update(level);
     }
 
     // ------------------------------------------------------------------ animation state
