@@ -1,58 +1,35 @@
 package ripplepond.view;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Comparator;
-import java.util.IdentityHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Random;
-import java.util.Set;
-
 import javafx.animation.AnimationTimer;
 import javafx.scene.Cursor;
 import javafx.scene.Parent;
 import javafx.scene.canvas.Canvas;
 import javafx.scene.canvas.GraphicsContext;
-import javafx.scene.image.Image;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.StackPane;
 import javafx.scene.paint.Color;
-import javafx.scene.paint.CycleMethod;
-import javafx.scene.paint.LinearGradient;
-import javafx.scene.paint.Stop;
-import javafx.scene.text.Font;
-import javafx.scene.text.FontWeight;
-import javafx.scene.text.Text;
-import javafx.scene.text.TextAlignment;
 import ripplepond.controller.GameController;
-import ripplepond.model.Balance;
 import ripplepond.model.element.Element;
-import ripplepond.model.element.Frog;
-import ripplepond.model.element.ThrowableKind;
 import ripplepond.model.event.GameEvent;
 import ripplepond.model.event.PondListener;
 import ripplepond.model.geometry.Vec2;
 import ripplepond.model.level.Level;
 import ripplepond.model.level.Pond;
-import ripplepond.model.level.Won;
-import ripplepond.model.movement.MoveMode;
-import ripplepond.model.ripple.Ripple;
 
 /**
- * The level screen: the river, the frog's status bars, the throw bag, the move choice,
- * the message bar and the turn buttons (GDD section 5).
- * <p>
- * The view only reads the model and draws it. Every player choice goes through
- * {@link FxInputHandler}, which in turn calls the {@link GameController}. The view
- * listens for events to write the message bar and to start splashes and sparkles.
- * <p>
- * The model moves things instantly, so the view keeps a {@link Motion} for every drawn
- * object and glides (or, for the frog, hops) it to its new place. Nothing here changes a
- * game rule: all the animation is on top of what the model says.
+ * The level screen (GDD section 5). It puts the parts together and keeps them in step:
+ * <ul>
+ *   <li>{@link LevelHud} at the top: level, health, energy, rank and turn;</li>
+ *   <li>the river in the middle, drawn by {@link RiverRenderer};</li>
+ *   <li>{@link ControlPanel} on the right: throw bag, move choice, End turn and Reset;</li>
+ *   <li>{@link MessageBar} at the bottom.</li>
+ * </ul>
+ * The view only reads the model. Every player choice goes through {@link FxInputHandler},
+ * which in turn calls the {@link GameController}. The view listens to the level's events
+ * to write messages and start splashes, sparkles and other effects.
  * <p>
  * The canvas fills whatever space the window gives it. {@link PixelMapping} fits the 3:2
- * play area inside that space, centred, and the margins around it are drawn dark.
+ * river inside that space, centred, and the margins around it are drawn dark.
  */
 final class FxLevelView implements PondListener {
 
@@ -60,43 +37,29 @@ final class FxLevelView implements PondListener {
     static final double CANVAS_WIDTH = 720;
     static final double CANVAS_HEIGHT = 480;
 
-    private static final double FROG_HOP_BASE_SECONDS = 0.30;
-    private static final double GLIDE_SECONDS = 0.55;
-    private static final double RIPPLE_GROW_SECONDS = 0.70;
-
-    /** A scenery item on a bank. */
-    private record Decor(String sprite, double x, double y, double size, double phase) {
-    }
-
     private final GameController controller;
     private final Runnable onLevelOver;
     private final FxInputHandler input;
-    private final MessageBar messageBar = new MessageBar();
 
-    // animation state
-    private final Particles particles = new Particles();
-    private final Map<Element, Motion> motions = new IdentityHashMap<>();
-    private final Map<Element, Double> born = new IdentityHashMap<>();
-    private final List<Decor> decor = new ArrayList<>();
-    private Level lastLevel;
-    private double time;
-    private long lastNanos;
-    private int lastTurn = -1;
-    private double turnClock = -10;
-    private boolean hopPending;
-    private double lastHopDelay;
-    private double frogAngle;
-    private double frogTargetAngle;
-    private final HurtFlash hurt = new HurtFlash();
-    private final Banner banner = new Banner();
-    private Vec2 hover;
-
-    // widgets
+    // the parts of the screen
     private final BorderPane root = new BorderPane();
     private final Canvas canvas = new Canvas(CANVAS_WIDTH, CANVAS_HEIGHT);
     private final StackPane canvasHolder = new StackPane(canvas);
     private final LevelHud hud = new LevelHud();
     private final ControlPanel controls;
+    private final MessageBar messageBar = new MessageBar();
+
+    // the river's animation
+    private final MotionTracker tracker = new MotionTracker();
+    private final Scenery scenery = new Scenery();
+    private final Particles particles = new Particles();
+    private final HurtFlash hurt = new HurtFlash();
+    private final Banner banner = new Banner();
+    private final RiverRenderer river;
+    private Level lastLevel;
+    private double time;
+    private long lastNanos;
+    private Vec2 hover;
 
     /** Advances the animation clock each frame and redraws. Stopped when the screen is hidden. */
     private final AnimationTimer waveTimer = new AnimationTimer() {
@@ -108,7 +71,8 @@ final class FxLevelView implements PondListener {
             double dt = Math.min(0.05, (now - lastNanos) / 1e9);
             lastNanos = now;
             time += dt;
-            advance(dt);
+            particles.update(dt);
+            tracker.turnFrog(dt);
             redraw();
         }
     };
@@ -124,6 +88,7 @@ final class FxLevelView implements PondListener {
         this.onLevelOver = onLevelOver;
         this.input = new FxInputHandler(controller, this);
         this.controls = new ControlPanel(input);
+        this.river = new RiverRenderer(input, tracker, scenery, particles, hurt, banner);
 
         canvas.setCursor(Cursor.CROSSHAIR);
         canvas.setOnMouseClicked(event -> {
@@ -158,14 +123,15 @@ final class FxLevelView implements PondListener {
         return root;
     }
 
-    // ------------------------------------------------------------------ public actions
+    // ------------------------------------------------------------------ actions
 
     /** Redraws the level and refreshes the bars, labels and buttons from the model. */
     void refresh() {
         redraw();
         Level level = controller.getLevel();
         if (level != null) {
-            updateLabels(level);
+            hud.update(level, controller.getSession());
+            controls.update(level);
         }
     }
 
@@ -213,15 +179,14 @@ final class FxLevelView implements PondListener {
             case OBJECT_PUSHED -> particles.ring(x, y, size * 0.6, 0.05);
             case TURTLE_WOKE -> particles.bubbles(x, y, 5);
             case FROG_MOVED -> {
-                hopPending = true;
-                lastHopDelay = FROG_HOP_BASE_SECONDS + event.getAmount() * 1.5;
-                particles.splash(x, y, 0.5, lastHopDelay);
+                tracker.expectHop(event.getAmount());
+                particles.splash(x, y, 0.5, tracker.lastHopSeconds());
             }
             case FROG_HURT -> {
                 hurt.hit(time);
                 particles.hurt(x, y);
             }
-            case FOOD_EATEN, ICON_GATHERED -> particles.sparkles(x, y, 10, lastHopDelay);
+            case FOOD_EATEN, ICON_GATHERED -> particles.sparkles(x, y, 10, tracker.lastHopSeconds());
             case RANK_GAINED -> {
                 banner.show("RANK UP!", time);
                 particles.confetti(Pond.WIDTH, 40);
@@ -247,20 +212,7 @@ final class FxLevelView implements PondListener {
         };
     }
 
-    // ------------------------------------------------------------------ labels and bars
-
-    private void updateLabels(Level level) {
-        hud.update(level, controller.getSession());
-        controls.update(level);
-    }
-
-    // ------------------------------------------------------------------ animation state
-
-    /** Moves the effects on by {@code dt} seconds. */
-    private void advance(double dt) {
-        particles.update(dt);
-        frogAngle = Draw.turnTowards(frogAngle, frogTargetAngle, 1 - Math.exp(-dt * 14));
-    }
+    // ------------------------------------------------------------------ drawing
 
     /** Starts afresh when a different level has been loaded (first load, reset, next level). */
     private void syncLevel(Level level) {
@@ -268,103 +220,16 @@ final class FxLevelView implements PondListener {
             return;
         }
         lastLevel = level;
+        int index = controller.getSession().getCurrentIndex();
         messageBar.clear();
-        motions.clear();
-        born.clear();
         particles.clear();
-        hopPending = false;
-        frogAngle = 0;
-        frogTargetAngle = 0;
-        lastTurn = level.getTurn();
-        turnClock = time - 10;
         hurt.reset();
-        Pond pond = level.getPond();
-        for (Element element : pond.elementsInOrder()) {
-            Vec2 at = element.getPosition();
-            motions.put(element, Motion.resting(at.getX(), at.getY()));
-            born.put(element, -10.0);
-        }
-        Vec2 frogAt = pond.getFrog().getPosition();
-        motions.put(pond.getFrog(), Motion.resting(frogAt.getX(), frogAt.getY()));
-        buildDecor(pond);
-        banner.show("Level " + (controller.getSession().getCurrentIndex() + 1), time);
+        tracker.reset(level.getPond(), level.getTurn());
+        scenery.rebuild(level.getPond(), index);
+        banner.show("Level " + (index + 1), time);
     }
 
-    /** Scatters flowers, grass, rocks and bushes on the banks, the same way every time. */
-    private void buildDecor(Pond pond) {
-        decor.clear();
-        Random random = new Random(1000L + controller.getSession().getCurrentIndex());
-        Vec2 frogAt = pond.getFrog().getPosition();
-        addDecor(random, 0, pond.getFarBankDepth(), frogAt, true);
-        addDecor(random, Pond.HEIGHT - pond.getStartBankDepth(), Pond.HEIGHT, frogAt, false);
-    }
-
-    private void addDecor(Random random, double top, double bottom, Vec2 frogAt, boolean far) {
-        double depth = bottom - top;
-        if (depth < 0.03) {
-            return;
-        }
-        String[] kinds = {"grass", "flower_pink", "grass", "flower_white", "rock", "grass",
-                "flower_yellow", "bush", "grass", "flower_pink"};
-        for (int i = 0; i < 26; i++) {
-            String kind = kinds[random.nextInt(kinds.length)];
-            if (kind.equals("bush") && depth < 0.085) {
-                kind = "grass";
-            }
-            double size = switch (kind) {
-                case "bush" -> 0.065;
-                case "rock" -> 0.038;
-                case "grass" -> 0.032;
-                default -> 0.028;
-            };
-            double x = 0.02 + random.nextDouble() * 0.96;
-            double y = top + depth * (0.30 + random.nextDouble() * 0.55);
-            boolean nearFrog = Math.hypot(x - frogAt.getX(), y - frogAt.getY()) < 0.07;
-            boolean nearFamily = far && Math.abs(x - 0.5) < 0.12;
-            if (!nearFrog && !nearFamily) {
-                decor.add(new Decor(kind, x, y, size, random.nextDouble() * 6));
-            }
-        }
-        decor.sort(Comparator.comparingDouble(Decor::y));
-    }
-
-    /**
-     * Where an element is drawn now. The model puts an element at its new place at once;
-     * when that place changes, a {@link Motion} is started from where it is drawn to the
-     * new place, so it glides there (the frog's own moves are hops).
-     */
-    private Motion motionOf(Element element, boolean isFrog) {
-        Vec2 at = element.getPosition();
-        Motion current = motions.get(element);
-        if (current == null) {
-            born.putIfAbsent(element, time);
-            current = Motion.resting(at.getX(), at.getY());
-            motions.put(element, current);
-            return current;
-        }
-        if (Math.abs(current.targetX() - at.getX()) > 1e-9
-                || Math.abs(current.targetY() - at.getY()) > 1e-9) {
-            double fromX = current.x(time);
-            double fromY = current.y(time);
-            double distance = Math.hypot(at.getX() - fromX, at.getY() - fromY);
-            boolean hop = isFrog && hopPending;
-            double seconds = hop ? FROG_HOP_BASE_SECONDS + distance * 1.5 : GLIDE_SECONDS;
-            double arc = hop ? Math.min(0.07, distance * 0.55) : 0;
-            current = new Motion(fromX, fromY, at.getX(), at.getY(), time, seconds, arc);
-            motions.put(element, current);
-            if (hop) {
-                hopPending = false;
-                if (distance > 0.004) {
-                    frogTargetAngle = Draw.headingDegrees(fromX, fromY, at.getX(), at.getY());
-                }
-            }
-        }
-        return current;
-    }
-
-    // ------------------------------------------------------------------ drawing
-
-    /** Draws the level at the canvas's current size. The play area is centred; margins are dark. */
+    /** Draws the level at the canvas's current size: dark margins, the river in the middle. */
     private void redraw() {
         Level level = controller.getLevel();
         double width = canvas.getWidth();
@@ -373,354 +238,12 @@ final class FxLevelView implements PondListener {
             return;
         }
         syncLevel(level);
-        if (level.getTurn() != lastTurn) {
-            lastTurn = level.getTurn();
-            turnClock = time;
-        }
+        tracker.noteTurn(level.getTurn(), time);
 
-        Pond pond = level.getPond();
-        PixelMapping map = mapping();
         GraphicsContext g = canvas.getGraphicsContext2D();
         g.setFill(Color.web("#10222e"));
         g.fillRect(0, 0, width, height);
-
-        PixelMapping.Point origin = map.toPixels(new Vec2(0, 0));
-        double playWidth = Pond.WIDTH * map.scale();
-        double playHeight = Pond.HEIGHT * map.scale();
-
-        g.save();
-        g.beginPath();
-        g.rect(origin.x(), origin.y(), playWidth, playHeight);
-        g.clip();
-        hurt.shake(g, time);
-
-        drawWater(g, map, origin, playWidth, playHeight);
-        drawBanks(g, map, pond);
-        drawRipples(g, map, pond);
-        drawRangeAndPreview(g, map, pond);
-        drawElements(g, map, pond);
-        ParticleRenderer.draw(g, particles, origin.x(), origin.y(), map.scale());
-        drawOverlays(g, map, origin, playWidth, playHeight, level);
-        g.restore();
-    }
-
-    private void drawWater(GraphicsContext g, PixelMapping map, PixelMapping.Point origin,
-            double playWidth, double playHeight) {
-        g.setFill(new LinearGradient(0, 0, 0, 1, true, CycleMethod.NO_CYCLE,
-                new Stop(0, Color.web("#2f93b5")), new Stop(1, Color.web("#1b4a68"))));
-        g.fillRect(origin.x(), origin.y(), playWidth, playHeight);
-
-        // glints of light
-        Image glint = Sprites.get("glint");
-        for (int i = 0; i < 8; i++) {
-            double gx = origin.x() + (((i * 0.131 + 0.07) % 1.0) * playWidth
-                    + Math.sin(time * 0.15 + i) * playWidth * 0.02);
-            double gy = origin.y() + (0.1 + ((i * 0.193) % 0.8)) * playHeight;
-            double alpha = 0.3 + 0.3 * Math.sin(time * 0.7 + i * 1.7);
-            Draw.sprite(g, glint, gx, gy, playWidth * 0.12, playWidth * 0.06, 0, alpha);
-        }
-
-        // moving wave lines
-        g.setLineWidth(2);
-        for (int row = 0; row < 2; row++) {
-            g.setStroke(Color.rgb(255, 255, 255, row == 0 ? 0.08 : 0.05));
-            for (double y = 12 + row * 10; y < playHeight; y += 24) {
-                g.beginPath();
-                for (double x = 0; x <= playWidth; x += 6) {
-                    double dy = Math.sin(x / 40.0 + time * (row == 0 ? 1.4 : -1.0) + y / 30.0) * 3;
-                    if (x == 0) {
-                        g.moveTo(origin.x() + x, origin.y() + y + dy);
-                    } else {
-                        g.lineTo(origin.x() + x, origin.y() + y + dy);
-                    }
-                }
-                g.stroke();
-            }
-        }
-    }
-
-    private void drawBanks(GraphicsContext g, PixelMapping map, Pond pond) {
-        double scale = map.scale();
-        drawBank(g, map, 0, pond.getFarBankDepth(), true);
-        drawBank(g, map, Pond.HEIGHT - pond.getStartBankDepth(), Pond.HEIGHT, false);
-
-        // scenery on top of the grass
-        for (Decor d : decor) {
-            Image image = Sprites.get(d.sprite());
-            if (image == null) {
-                continue;
-            }
-            PixelMapping.Point p = map.toPixels(new Vec2(d.x(), d.y()));
-            double w = d.size() * scale;
-            double sway = d.sprite().startsWith("flower") || d.sprite().equals("grass")
-                    ? Easing.wobble(time, 0.35, d.phase(), 4) : 0;
-            Draw.sprite(g, image, p.x(), p.y(), w, w * image.getHeight() / image.getWidth(), sway, 1);
-        }
-        drawFamily(g, map, pond);
-    }
-
-    private void drawBank(GraphicsContext g, PixelMapping map, double top, double bottom, boolean far) {
-        if (bottom - top <= 0) {
-            return;
-        }
-        double scale = map.scale();
-        PixelMapping.Point a = map.toPixels(new Vec2(0, top));
-        PixelMapping.Point b = map.toPixels(new Vec2(Pond.WIDTH, bottom));
-        double w = b.x() - a.x();
-        double h = b.y() - a.y();
-
-        g.setFill(new LinearGradient(0, 0, 0, 1, true, CycleMethod.NO_CYCLE,
-                new Stop(0, Color.web(far ? "#79b04a" : "#93cb5c")),
-                new Stop(1, Color.web(far ? "#93cb5c" : "#76ad48"))));
-        g.fillRect(a.x(), a.y(), w, h);
-
-        // mown stripes, like lanes of grass
-        double stripe = 0.022 * scale;
-        g.setFill(Color.rgb(255, 255, 255, 0.07));
-        for (double y = a.y() + stripe; y < b.y(); y += stripe * 2) {
-            g.fillRect(a.x(), y, w, Math.min(stripe, b.y() - y));
-        }
-
-        // the water's edge: sand, then white foam that slides back and forth
-        double edge = far ? b.y() : a.y();
-        double dir = far ? 1 : -1;
-        g.setFill(Color.web("#ead7a0"));
-        g.fillRect(a.x(), far ? edge - 0.011 * scale : edge, w, 0.011 * scale);
-        g.setStroke(Color.rgb(255, 255, 255, 0.75));
-        g.setLineWidth(Math.max(2, scale * 0.0035));
-        g.beginPath();
-        for (double x = 0; x <= w; x += 6) {
-            double y = edge + dir * (0.006 * scale) + Math.sin(x / 30.0 + time * 1.6) * 2.5;
-            if (x == 0) {
-                g.moveTo(a.x() + x, y);
-            } else {
-                g.lineTo(a.x() + x, y);
-            }
-        }
-        g.stroke();
-
-        // a soft shadow where the bank falls into the water
-        double shadowDepth = 0.02 * scale;
-        g.setFill(new LinearGradient(0, far ? 0 : 1, 0, far ? 1 : 0, true, CycleMethod.NO_CYCLE,
-                new Stop(0, Color.rgb(0, 25, 40, 0.28)), new Stop(1, Color.rgb(0, 25, 40, 0))));
-        g.fillRect(a.x(), far ? b.y() : a.y() - shadowDepth, w, shadowDepth);
-    }
-
-    /** The frog's family waits on the far bank, hopping for joy when the level is won. */
-    private void drawFamily(GraphicsContext g, PixelMapping map, Pond pond) {
-        Image frog = Sprites.get("frog");
-        if (frog == null || pond.getFarBankDepth() < 0.05) {
-            return;
-        }
-        boolean won = controller.getLevel().getState() instanceof Won;
-        double[][] family = {{0.46, 0.047}, {0.52, 0.056}, {0.575, 0.040}};
-        for (int i = 0; i < family.length; i++) {
-            double size = family[i][1] * map.scale() * 1.4;
-            double speed = won ? 3.6 : 0.8;
-            double hopHeight = (won ? 0.020 : 0.004) * map.scale();
-            double hop = Math.abs(Math.sin(time * speed + i * 1.3)) * hopHeight;
-            PixelMapping.Point p = map.toPixels(new Vec2(family[i][0], pond.getFarBankDepth() * 0.52));
-            Draw.shadow(g, p.x(), p.y() + size * 0.3, size * 0.7, size * 0.25, 0.22);
-            Draw.sprite(g, frog, p.x(), p.y() - hop, size, size, 180 + Easing.wobble(time, 0.3, i, 6), 1);
-        }
-    }
-
-    private void drawRipples(GraphicsContext g, PixelMapping map, Pond pond) {
-        double maxRadius = Balance.RIPPLE_GROWTH_PER_TURN * Balance.RIPPLE_LIFETIME_TURNS;
-        double grow = Easing.outCubic((time - turnClock) / RIPPLE_GROW_SECONDS);
-        for (Ripple ripple : pond.ripples()) {
-            PixelMapping.Point c = map.toPixels(ripple.getSource());
-            double radius = Easing.lerp(ripple.getPreviousRadius(), ripple.getRadius(), grow);
-            if (radius <= 0) {
-                continue;
-            }
-            double life = Easing.clamp01(ripple.getRadius() / maxRadius);
-            double alpha = 0.9 * (1 - 0.65 * life);
-            double r = radius * map.scale();
-            g.setFill(Color.rgb(255, 255, 255, 0.06 * (1 - life)));
-            g.fillOval(c.x() - r, c.y() - r, 2 * r, 2 * r);
-            double[] scales = {1.0, 0.78, 0.56};
-            for (int i = 0; i < scales.length; i++) {
-                double rr = r * scales[i];
-                g.setStroke(Color.rgb(230, 248, 255, alpha * (1 - i * 0.28)));
-                g.setLineWidth(Math.max(1.5, map.scale() * (0.0045 - i * 0.0012)));
-                g.strokeOval(c.x() - rr, c.y() - rr, 2 * rr, 2 * rr);
-            }
-        }
-    }
-
-    /** The frog's reach, the chosen target and the throw preview. */
-    private void drawRangeAndPreview(GraphicsContext g, PixelMapping map, Pond pond) {
-        Frog frog = pond.getFrog();
-        Motion frogMotion = motionOf(frog, true);
-        PixelMapping.Point from = map.toPixels(new Vec2(frogMotion.x(time), frogMotion.y(time)));
-        FxInputHandler.Pending pending = input.pending();
-        double pulse = 0.5 + 0.5 * Math.sin(time * 4);
-
-        if (input.choosingMove()) {
-            MoveMode mode = input.moveMode();
-            double reach = mode.maxDistance(frog) * map.scale();
-            g.setFill(Color.rgb(255, 255, 255, 0.06));
-            g.fillOval(from.x() - reach, from.y() - reach, 2 * reach, 2 * reach);
-            g.setStroke(Color.rgb(255, 255, 255, 0.55));
-            g.setLineWidth(2);
-            g.setLineDashes(10, 8);
-            g.setLineDashOffset(-time * 22);
-            g.strokeOval(from.x() - reach, from.y() - reach, 2 * reach, 2 * reach);
-            g.setLineDashes((double[]) null);
-        }
-
-        if (pending.moveTarget() != null) {
-            Vec2 target = pending.moveTarget();
-            MoveMode mode = input.moveMode();
-            boolean ok = mode.isLegal(frog, target, pond) && frog.canAfford(mode, target);
-            Color colour = ok ? Color.web("#fff6b0") : Color.web("#ff8a80");
-            PixelMapping.Point to = map.toPixels(target);
-            g.setStroke(colour);
-            g.setLineWidth(3);
-            g.setLineDashes(8, 8);
-            g.setLineDashOffset(-time * 30);
-            g.strokeLine(from.x(), from.y(), to.x(), to.y());
-            g.setLineDashes((double[]) null);
-            double r = 9 + 3 * pulse;
-            g.setLineWidth(3);
-            g.strokeOval(to.x() - r, to.y() - r, 2 * r, 2 * r);
-            double distance = frog.getPosition().distanceTo(target);
-            String text = ok ? String.format("%s %.2f  costs %.1f energy", mode, distance,
-                    mode.costFor(distance)) : "Can't " + mode.toString().toLowerCase() + " there";
-            drawTag(g, text, to.x(), to.y() - 26 - 3 * pulse, ok);
-        }
-
-        // the object about to be thrown: a ghost under the mouse, then pinned to the chosen spot
-        if (input.choosingThrow() && pending.throwKind() != null) {
-            ThrowableKind kind = pending.throwKind();
-            Vec2 spot = pending.throwTarget() != null ? pending.throwTarget() : hover;
-            if (spot != null) {
-                boolean free = pond.isFree(spot, kind.size());
-                PixelMapping.Point p = map.toPixels(spot);
-                double d = kind.size() * map.scale();
-                g.setStroke(free ? Color.rgb(255, 255, 255, 0.8) : Color.rgb(255, 120, 110, 0.9));
-                g.setLineWidth(2);
-                g.setLineDashes(7, 7);
-                g.setLineDashOffset(-time * 20);
-                g.strokeOval(p.x() - d / 2 - 3, p.y() - d / 2 - 3, d + 6, d + 6);
-                g.setLineDashes((double[]) null);
-                Draw.sprite(g, Sprites.get(kind.name().toLowerCase()), p.x(), p.y(), d, d, 0,
-                        free ? 0.45 + 0.25 * pulse : 0.2);
-            }
-        }
-    }
-
-    private void drawTag(GraphicsContext g, String text, double cx, double cy, boolean ok) {
-        Font font = Font.font("Segoe UI", FontWeight.BOLD, 14);
-        Text measure = new Text(text);
-        measure.setFont(font);
-        double w = measure.getLayoutBounds().getWidth() + 20;
-        double h = 26;
-        g.setFill(Color.rgb(10, 30, 44, 0.88));
-        g.fillRoundRect(cx - w / 2, cy - h / 2, w, h, 12, 12);
-        g.setFill(ok ? Color.web("#ffffff") : Color.web("#ffb4ab"));
-        g.setFont(font);
-        g.setTextAlign(TextAlignment.CENTER);
-        g.fillText(text, cx, cy + 5);
-    }
-
-    private void drawElements(GraphicsContext g, PixelMapping map, Pond pond) {
-        Set<Element> present = Collections.newSetFromMap(new IdentityHashMap<>());
-        List<Element> ordered = new ArrayList<>(pond.elementsInOrder());
-        present.addAll(ordered);
-        present.add(pond.getFrog());
-        motions.keySet().retainAll(present);
-        born.keySet().retainAll(present);
-
-        // stable sort: by layer, and top to bottom inside a layer
-        ordered.sort(Comparator.comparing(element -> Looks.of(element).layer()));
-        boolean frogDone = false;
-        for (Element element : ordered) {
-            ElementLook look = Looks.of(element);
-            if (!frogDone && look.layer().isAboveFrog()) {
-                drawFrog(g, map, pond);
-                frogDone = true;
-            }
-            drawElement(g, map, element, look);
-        }
-        if (!frogDone) {
-            drawFrog(g, map, pond);
-        }
-    }
-
-    private void drawElement(GraphicsContext g, PixelMapping map, Element element, ElementLook look) {
-        Motion motion = motionOf(element, false);
-        double mx = motion.x(time);
-        double my = motion.y(time);
-        PixelMapping.Point p = map.toPixels(new Vec2(mx, my));
-        double d = element.getSize() * map.scale();
-
-        // a new object drops in with a bounce
-        double age = time - born.getOrDefault(element, -10.0);
-        double drop = age < 0.5 ? 1 - Easing.outBounce(age / 0.5) : 0;
-        ElementLook.Moment moment = new ElementLook.Moment(time,
-                (System.identityHashCode(element) % 628) / 100.0, d, drop,
-                Draw.headingDegrees(mx, my, frogDrawnX(), frogDrawnY()));
-
-        look.drawUnder(g, p.x(), p.y(), moment);
-        Pose pose = look.pose(moment);
-        double x = p.x() + pose.dx();
-        double y = p.y() + pose.dy();
-        Image image = Sprites.get(look.sprite());
-        if (image == null) {
-            g.setFill(look.isDangerous() ? Color.web("#d64541") : Color.web("#b07a4a"));
-            g.fillOval(x - d / 2, y - d / 2, d, d);
-            return;
-        }
-        double shown = d * look.scale();
-        double height = shown * image.getHeight() / image.getWidth();
-        double scaleIn = 1 + drop * 0.5;
-        Draw.sprite(g, image, x, y, shown * pose.stretch() * scaleIn,
-                height * scaleIn, pose.rotation(), 1);
-    }
-
-    private double frogDrawnX() {
-        Motion m = motions.get(lastLevel.getPond().getFrog());
-        return m == null ? lastLevel.getPond().getFrog().getPosition().getX() : m.x(time);
-    }
-
-    private double frogDrawnY() {
-        Motion m = motions.get(lastLevel.getPond().getFrog());
-        return m == null ? lastLevel.getPond().getFrog().getPosition().getY() : m.y(time);
-    }
-
-    private void drawFrog(GraphicsContext g, PixelMapping map, Pond pond) {
-        Frog frog = pond.getFrog();
-        ElementLook look = Looks.of(frog);
-        Motion motion = motionOf(frog, true);
-        PixelMapping.Point p = map.toPixels(new Vec2(motion.x(time), motion.y(time)));
-        double lift = motion.lift(time) * map.scale();
-        double size = frog.getSize() * map.scale() * look.scale();
-        boolean airborne = motion.lift(time) > 0.0005;
-        double breathe = airborne ? 1 : 1 + 0.025 * Math.sin(time * 2.4);
-        double squash = motion.squash(time) * breathe;
-
-        // the shadow stays on the ground and shrinks while the frog is in the air
-        double shrink = Math.max(0.45, 1 - lift / (size * 2));
-        Draw.shadow(g, p.x(), p.y() + size * 0.22, size * 0.75 * shrink, size * 0.34 * shrink, 0.30);
-        Draw.sprite(g, Sprites.get(look.sprite()), p.x(), p.y() - lift - size * 0.04, size / squash,
-                size * squash, frogAngle, 1);
-        hurt.drawOnFrog(g, p.x(), p.y() - lift, size, time);
-    }
-
-    private void drawOverlays(GraphicsContext g, PixelMapping map, PixelMapping.Point origin,
-            double playWidth, double playHeight, Level level) {
-        hurt.drawOnRiver(g, origin.x(), origin.y(), playWidth, playHeight, time);
-        // a low-health glow around the edges
-        Frog frog = level.getPond().getFrog();
-        if (frog.getHealth() <= frog.getRank().maxHealth() * 0.3 && frog.isAlive()) {
-            double beat = 0.5 + 0.5 * Math.sin(time * 5);
-            g.setStroke(Color.rgb(255, 60, 60, 0.18 + 0.20 * beat));
-            g.setLineWidth(10);
-            g.strokeRect(origin.x() + 5, origin.y() + 5, playWidth - 10, playHeight - 10);
-        }
-        banner.draw(g, origin.x(), origin.y(), playWidth, playHeight, time);
+        river.draw(g, mapping(), level, time, hover);
     }
 
     private PixelMapping mapping() {
